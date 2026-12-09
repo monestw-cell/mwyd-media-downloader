@@ -158,6 +158,8 @@
     <string name="running">Running</string>
     <string name="command">Command</string>
     <string name="import_from_clipboard">Import from clipboard</string>
+    <string name="import_cookie_file">Import cookies.txt file</string>
+    <string name="cookie_file_imported">Cookies file imported</string>
     <string name="export_from_clipboard">Export to clipboard</string>
     <string name="shortcuts">Shortcuts</string>
     <string name="create_template">Create template</string>

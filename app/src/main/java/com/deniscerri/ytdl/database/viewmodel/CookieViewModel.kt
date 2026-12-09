@@ -6,7 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteDatabase.OPEN_READONLY
-import android.util.Log
+import android.net.Uri
 import android.webkit.CookieManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LiveData
@@ -173,7 +173,6 @@ class CookieViewModel(private val application: Application) : AndroidViewModel(a
             val clipboard: ClipboardManager =
                 application.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             var clip = clipboard.primaryClip!!.getItemAt(0).text
-            Log.e("Aaa", clip.toString())
 
             if (clip.startsWith("# Netscape HTTP Cookie File")){
                 clip = clip.removePrefix(cookieHeader)
@@ -189,6 +188,46 @@ class CookieViewModel(private val application: Application) : AndroidViewModel(a
             }
         }catch (e: Exception){
             e.printStackTrace()
+        }
+    }
+
+    suspend fun importFromFile(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val content = application.contentResolver.openInputStream(uri)?.use { input ->
+                input.bufferedReader().use { reader ->
+                    val buffer = CharArray(5 * 1024 * 1024)
+                    val text = StringBuilder()
+                    while (text.length < 5 * 1024 * 1024) {
+                        val read = reader.read(buffer, 0, buffer.size)
+                        if (read == -1) break
+                        text.append(buffer, 0, read)
+                    }
+                    if (text.length >= 5 * 1024 * 1024) return@withContext false
+                    text.toString()
+                }
+            } ?: return@withContext false
+
+            val hasNetscapeHeader = content.startsWith("# Netscape HTTP Cookie File")
+            val hasCookieRow = content.lineSequence().any { line ->
+                val trimmed = line.trim()
+                trimmed.isNotEmpty() &&
+                    !trimmed.startsWith('#') &&
+                    trimmed.split('\t').size >= 7
+            }
+            if (!hasNetscapeHeader && !hasCookieRow) return@withContext false
+
+            val cookie = CookieItem(
+                0,
+                "",
+                content,
+                "Cookie file import at [${Date()}]",
+                true
+            )
+            insert(cookie)
+            updateCookiesFile()
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 
