@@ -2,7 +2,6 @@ plugins {
     id 'base'
     id 'com.android.application'
     id 'com.google.android.libraries.mapsplatform.secrets-gradle-plugin' version '2.0.1'
-    id 'org.jetbrains.kotlin.android'
     id 'com.google.devtools.ksp'
     id "org.jetbrains.kotlin.plugin.serialization"
     id "org.jetbrains.kotlin.plugin.parcelize"
@@ -53,7 +52,7 @@ android {
         applicationId = "app.mwyd.android"
         minSdk = 24
         targetSdk = 36
-        versionCode = versionMajor * 1000000 + versionMinor * 10000 + versionPatch * 100 + versionBuild
+        versionCode = 100 * (versionMajor * 1000000 + versionMinor * 10000 + versionPatch * 100 + versionBuild)
         versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -120,17 +119,6 @@ android {
     }
 
 
-    android.applicationVariants.configureEach { variant ->
-        variant.outputs.each { output ->
-            def baseAbiVersionCode = project.abiCodes.get(output.getFilter(com.android.build.OutputFile.ABI))
-            if (baseAbiVersionCode != null) {
-                output.versionCodeOverride = (100 * project.android.defaultConfig.versionCode) + baseAbiVersionCode
-            } else {
-                output.versionCodeOverride = 100 * project.android.defaultConfig.versionCode
-            }
-        }
-    }
-
     buildFeatures {
         viewBinding true
         buildConfig true
@@ -141,10 +129,6 @@ android {
         coreLibraryDesugaringEnabled true
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
-    }
-
-    kotlinOptions {
-        jvmTarget = '17'
     }
 
     splits {
