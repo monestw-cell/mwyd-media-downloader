@@ -31,7 +31,11 @@ base {
 
 android {
     namespace = 'com.deniscerri.ytdl'
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     signingConfigs {
         release {
