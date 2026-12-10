@@ -16,12 +16,12 @@ import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
 import androidx.preference.PreferenceManager
+import com.anggrayudi.storage.copyTo
 import com.anggrayudi.storage.moveTo
 import com.anggrayudi.storage.toStorageFile
+import com.anggrayudi.storage.transfer.Conflict
 import com.anggrayudi.storage.transfer.ConflictResolution
 import com.anggrayudi.storage.transfer.TransferResult
-import com.anggrayudi.storage.callback.FolderCallback
-import com.anggrayudi.storage.file.copyFolderTo
 import com.anggrayudi.storage.file.getAbsolutePath
 import com.deniscerri.ytdl.App
 import com.deniscerri.ytdl.R
@@ -184,43 +184,38 @@ object FileUtil {
 
                     if (it.isDirectory){
                         withContext(Dispatchers.IO){
-                            curr.copyFolderTo(context, dst!!, skipEmptyFiles = false, callback = object : FolderCallback() {
-                                override fun onStart(folder: DocumentFile, totalFilesToCopy: Int, workerThread: Thread): Long {
-                                    return 500 // update progress every half second
-                                }
-
-                                override fun onParentConflict(destinationFolder: DocumentFile, action: ParentFolderConflictAction, canMerge: Boolean) {
-                                    if (canMerge){
-                                        action.confirmResolution(ConflictResolution.MERGE)
-                                    }else{
-                                        action.confirmResolution(ConflictResolution.CREATE_NEW)
+                            when (val result = curr.toStorageFile(context).copyTo(dst!!.toStorageFile(context)) {
+                                skipEmptyFiles = false
+                                onConflict { conflict ->
+                                    when (conflict) {
+                                        is Conflict.TargetFolder ->
+                                            if (conflict.canMerge) ConflictResolution.MERGE
+                                            else ConflictResolution.CREATE_NEW
+                                        is Conflict.TargetFile -> ConflictResolution.CREATE_NEW
                                     }
                                 }
-
-                                override fun onReport(report: Report) {
-                                    progress(report.progress.toInt())
-                                }
-
-                                override fun onCompleted(result: Result) {
-                                    fileList.addAll(result.folder.listFiles().map { f -> f.getAbsolutePath(context) })
+                                onProgress { progress(it.percent.toInt()) }
+                            }) {
+                                is TransferResult.Success -> {
+                                    val copiedFolder = result.result.asDocumentFile()
+                                        ?: throw IllegalStateException("Copied folder is not a document")
+                                    fileList.addAll(copiedFolder.listFiles().map { file -> file.getAbsolutePath(context) })
                                     it.deleteRecursively()
                                 }
-
-                                override fun onFailed(errorCode: ErrorCode) {
-                                    //if its usb?
+                                is TransferResult.Failure -> {
+                                    // SAF providers may reject the library's copy operation.
                                     runCatching {
                                         it.walkTopDown().forEach { f ->
                                             if (f.isDirectory) return@forEach
-                                            val destUri = moveFileInputStream(it, context, dst) ?: return@forEach
+                                            val destUri = moveFileInputStream(f, context, dst) ?: return@forEach
                                             fileList.add(DocumentFile.fromSingleUri(context, destUri)!!.getAbsolutePath(context))
                                         }
 
                                         it.deleteRecursively()
                                     }
-                                    super.onFailed(errorCode)
                                 }
-
-                            })
+                                is TransferResult.Skipped -> Unit
+                            }
                         }
                     }else{
                         withContext(Dispatchers.IO){
