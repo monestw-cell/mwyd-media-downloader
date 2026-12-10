@@ -16,11 +16,13 @@ import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
 import androidx.preference.PreferenceManager
-import com.anggrayudi.storage.callback.FileCallback
+import com.anggrayudi.storage.moveTo
+import com.anggrayudi.storage.toStorageFile
+import com.anggrayudi.storage.transfer.ConflictResolution
+import com.anggrayudi.storage.transfer.TransferResult
 import com.anggrayudi.storage.callback.FolderCallback
 import com.anggrayudi.storage.file.copyFolderTo
 import com.anggrayudi.storage.file.getAbsolutePath
-import com.anggrayudi.storage.file.moveFileTo
 import com.deniscerri.ytdl.App
 import com.deniscerri.ytdl.R
 import com.deniscerri.ytdl.core.models.YTDLRequest
@@ -128,7 +130,6 @@ object FileUtil {
             if (!dir.exists()) dir.mkdirs()
             originDir.walk().forEach {
                 if (it.isDirectory && it.absolutePath == originDir.absolutePath) return@forEach
-                var destFile: DocumentFile
                 try {
                     if (
                         it.name.matches("(^config.*.\\.txt\$)|(rList)|(.*.part-Frag.*)|(.*.live_chat)|(.*.ytdl)".toRegex())
@@ -223,39 +224,26 @@ object FileUtil {
                         }
                     }else{
                         withContext(Dispatchers.IO){
-                            curr.moveFileTo(context, dst!!, callback = object : FileCallback() {
-                                override fun onFailed(errorCode: ErrorCode) {
-                                    //if its usb?
+                            when (val result = curr.toStorageFile(context).moveTo(dst!!.toStorageFile(context)) {
+                                onConflict { ConflictResolution.CREATE_NEW }
+                                onProgress { progress(it.percent.toInt()) }
+                            }) {
+                                is TransferResult.Success -> {
+                                    val movedFile = result.result.asDocumentFile()
+                                        ?: throw IllegalStateException("Moved file is not a document")
+                                    fileList.add(movedFile.getAbsolutePath(context))
+                                    it.delete()
+                                }
+                                is TransferResult.Failure -> {
+                                    // SAF providers may reject the library's move operation.
                                     runCatching {
-                                        val destUri = moveFileInputStream(it, context, dst) ?: return
+                                        val destUri = moveFileInputStream(it, context, dst) ?: return@withContext
                                         fileList.add(DocumentFile.fromSingleUri(context, destUri)!!.getAbsolutePath(context))
                                         it.delete()
                                     }
-                                    super.onFailed(errorCode)
                                 }
-
-                                override fun onConflict(
-                                    destinationFile: DocumentFile,
-                                    action: FileConflictAction
-                                ) {
-                                    action.confirmResolution(ConflictResolution.CREATE_NEW)
-                                }
-
-                                override fun onStart(file: Any, workerThread: Thread): Long {
-                                    return 500 // update progress every 1 second
-                                }
-
-                                override fun onReport(report: Report) {
-                                    progress(report.progress.toInt())
-                                }
-
-                                override fun onCompleted(result: Any) {
-                                    destFile = (result as DocumentFile)
-                                    fileList.add(destFile.getAbsolutePath(context))
-                                    it.delete()
-                                    super.onCompleted(result)
-                                }
-                            })
+                                is TransferResult.Skipped -> Unit
+                            }
                         }
                     }
                 }catch (e: Exception) {
