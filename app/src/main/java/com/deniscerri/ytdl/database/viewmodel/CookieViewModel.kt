@@ -18,6 +18,7 @@ import com.deniscerri.ytdl.database.models.CookieItem
 import com.deniscerri.ytdl.database.repository.CookieRepository
 import com.deniscerri.ytdl.ui.more.cookies.WebViewActivity
 import com.deniscerri.ytdl.util.FileUtil
+import com.deniscerri.ytdl.util.NetscapeCookieFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -150,11 +151,14 @@ class CookieViewModel(private val application: Application) : AndroidViewModel(a
     }
 
     fun updateCookiesFile() = viewModelScope.launch(Dispatchers.IO) {
+        writeCookiesFile()
+    }
+
+    private suspend fun writeCookiesFile() = withContext(Dispatchers.IO) {
         val cookies = repository.getAllEnabled()
         val cookieTXT = StringBuilder(cookieHeader)
         FileUtil.getCookieFile(application, true){ c ->
             val cookieFile = File(c)
-            if (cookies.isEmpty()) cookieFile.apply { writeText("") }
             cookies.forEach {
                 it.content.lines().forEach {line ->
                     if (! cookieTXT.contains(line)) cookieTXT.append(it.content)
@@ -184,7 +188,7 @@ class CookieViewModel(private val application: Application) : AndroidViewModel(a
                     true
                 )
                 insert(cookie)
-                updateCookiesFile()
+                writeCookiesFile()
             }
         }catch (e: Exception){
             e.printStackTrace()
@@ -192,43 +196,33 @@ class CookieViewModel(private val application: Application) : AndroidViewModel(a
     }
 
     suspend fun importFromFile(uri: Uri): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val content = application.contentResolver.openInputStream(uri)?.use { input ->
-                input.bufferedReader().use { reader ->
-                    val buffer = CharArray(5 * 1024 * 1024)
-                    val text = StringBuilder()
-                    while (text.length < 5 * 1024 * 1024) {
-                        val read = reader.read(buffer, 0, buffer.size)
-                        if (read == -1) break
-                        text.append(buffer, 0, read)
-                    }
-                    if (text.length >= 5 * 1024 * 1024) return@withContext false
-                    text.toString()
+        val content = application.contentResolver.openInputStream(uri)?.use { input ->
+            input.bufferedReader().use { reader ->
+                val maxChars = 5 * 1024 * 1024
+                val text = StringBuilder()
+                val buffer = CharArray(8192)
+                while (true) {
+                    val read = reader.read(buffer, 0, minOf(buffer.size, maxChars + 1 - text.length))
+                    if (read == -1) break
+                    text.append(buffer, 0, read)
+                    if (text.length > maxChars) return@withContext false
                 }
-            } ?: return@withContext false
-
-            val hasNetscapeHeader = content.startsWith("# Netscape HTTP Cookie File")
-            val hasCookieRow = content.lineSequence().any { line ->
-                val trimmed = line.trim()
-                trimmed.isNotEmpty() &&
-                    !trimmed.startsWith('#') &&
-                    trimmed.split('\t').size >= 7
+                text.toString()
             }
-            if (!hasNetscapeHeader && !hasCookieRow) return@withContext false
+        } ?: return@withContext false
 
-            val cookie = CookieItem(
-                0,
-                "",
-                content,
-                "Cookie file import at [${Date()}]",
-                true
-            )
-            insert(cookie)
-            updateCookiesFile()
+        if (!NetscapeCookieFile.isValid(content)) return@withContext false
+
+        val cookie = CookieItem(
+            0,
+            "",
+            content,
+            "Cookie file import at [${Date()}]",
             true
-        } catch (_: Exception) {
-            false
-        }
+        )
+        insert(cookie)
+        writeCookiesFile()
+        true
     }
 
     fun exportToClipboard() = viewModelScope.launch {

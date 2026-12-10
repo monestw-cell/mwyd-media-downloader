@@ -8,6 +8,7 @@ import android.content.SharedPreferences
 import android.graphics.Canvas
 import android.graphics.Color
 import android.os.Bundle
+import android.util.Log
 import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.View
@@ -52,16 +53,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.coroutines.cancellation.CancellationException
 
 class CookiesFragment : Fragment(), CookieAdapter.OnItemClickListener {
     private val cookieFileImportLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri == null) return@registerForActivityResult
-            lifecycleScope.launch(Dispatchers.IO) {
-                val imported = cookiesViewModel.importFromFile(uri)
-                withContext(Dispatchers.Main) {
+            lifecycleScope.launch {
+                try {
+                    val imported = cookiesViewModel.importFromFile(uri)
+                    if (imported) useCookies.isChecked = true
                     val message = if (imported) R.string.cookie_file_imported else R.string.couldnt_parse_file
                     Snackbar.make(recyclerView, message, Snackbar.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Log.e("CookiesFragment", "Failed to import cookies file", e)
+                    Snackbar.make(recyclerView, R.string.couldnt_parse_file, Snackbar.LENGTH_LONG).show()
                 }
             }
         }

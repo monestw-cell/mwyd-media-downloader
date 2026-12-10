@@ -10,13 +10,13 @@ jobs:
   build:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         persist-credentials: false
     - name: set up JDK 17
-      uses: actions/setup-java@v4
+      uses: actions/setup-java@v6.3.0
       with:
         java-version: 17
         distribution: 'temurin'
@@ -38,7 +38,7 @@ jobs:
         echo "APK_PATH=$APK_PATH" >> $GITHUB_ENV
 
     - name: Upload Artifact Build
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7.0.2
       with:
         name: mwyd-downloader-apk
         path: ${{ env.APK_PATH }}
