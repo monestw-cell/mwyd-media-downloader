@@ -30,4 +30,14 @@ class NetscapeCookieFileTest {
     fun rejectsFilesWithoutHeaderOrCookieRows() {
         assertFalse(NetscapeCookieFile.isValid("not a cookie file"))
     }
+
+    @Test
+    fun rejectsHeaderOnlyFilesAndCookieRowsWithoutHeader() {
+        assertFalse(NetscapeCookieFile.isValid("# Netscape HTTP Cookie File"))
+        assertFalse(
+            NetscapeCookieFile.isValid(
+                ".youtube.com\tTRUE\t/\tTRUE\t1893456000\tSID\tvalue"
+            )
+        )
+    }
 }

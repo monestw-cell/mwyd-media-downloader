@@ -34,6 +34,6 @@ internal object NetscapeCookieFile {
             hasCookie = true
         }
 
-        return hasHeader || hasCookie
+        return hasHeader && hasCookie
     }
 }

@@ -31,6 +31,9 @@ jobs:
     - name: Build Debug APK
       run: ./gradlew assembleDebug --no-daemon
 
+    - name: Run unit tests
+      run: ./gradlew testGithubDebugUnitTest --no-daemon
+
     - name: Find Built APK
       run: |
         APK_PATH=$(find app/build/outputs/apk/ -name "*.apk" | head -n 1)
