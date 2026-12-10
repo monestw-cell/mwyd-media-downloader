@@ -36,7 +36,7 @@ jobs:
 
     - name: Find Built APK
       run: |
-        APK_PATH=$(find app/build/outputs/apk/ -name "*.apk" | head -n 1)
+        APK_PATH=$(find app/build/outputs/apk/github/debug -name "*.apk" | head -n 1)
         echo "Found APK: $APK_PATH"
         echo "APK_PATH=$APK_PATH" >> $GITHUB_ENV
 
@@ -45,5 +45,16 @@ jobs:
       with:
         name: mwyd-downloader-apk
         path: ${{ env.APK_PATH }}
+        if-no-files-found: error
+        retention-days: 7
+
+    - name: Build Release APK
+      run: ./gradlew assembleGithubRelease --no-daemon
+
+    - name: Upload Release APK
+      uses: actions/upload-artifact@v7.0.2
+      with:
+        name: mwyd-downloader-release-apk
+        path: app/build/outputs/apk/github/release/*.apk
         if-no-files-found: error
         retention-days: 7
