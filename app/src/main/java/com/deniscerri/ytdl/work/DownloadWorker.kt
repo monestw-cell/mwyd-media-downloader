@@ -34,6 +34,7 @@ import com.deniscerri.ytdl.util.Extensions.getIDFromYoutubeURL
 import com.deniscerri.ytdl.util.Extensions.getMediaDuration
 import com.deniscerri.ytdl.util.Extensions.toStringDuration
 import com.deniscerri.ytdl.util.FileUtil
+import com.deniscerri.ytdl.util.InfoPrefetcher
 import com.deniscerri.ytdl.util.NotificationUtil
 import com.deniscerri.ytdl.util.SubtitleAdjuster
 import com.deniscerri.ytdl.util.WorkerEventBus
@@ -204,6 +205,27 @@ class DownloadWorker(
 
                     runCatching {
                         RuntimeManager.getInstance().assertInit(context)
+
+                        // The download sheet already started yt-dlp's extraction for this link.
+                        // Wait for that run instead of starting a second one, so the request below
+                        // can load the cached info and start transferring immediately.
+                        if (downloadItem.playlistURL.isNullOrBlank() && InfoPrefetcher.isRunning(downloadItem.url)) {
+                            notificationUtil.updateDownloadNotification(
+                                downloadItem.id.toInt(),
+                                resources.getString(R.string.download_reading_info), 0, 0,
+                                downloadItem.title.ifEmpty { downloadItem.url },
+                                NotificationUtil.DOWNLOAD_SERVICE_CHANNEL_ID
+                            )
+                            InfoPrefetcher.awaitIfRunning(downloadItem.url)
+
+                            // the user may have paused or cancelled from the notification while we waited
+                            when (runCatching { dao.checkStatus(downloadItem.id) }.getOrNull()) {
+                                DownloadRepository.Status.Paused -> throw RuntimeManager.CanceledException()
+                                DownloadRepository.Status.Cancelled -> throw IllegalStateException("Cancelled")
+                                else -> {}
+                            }
+                        }
+
                         val req = ytdlpUtil.buildYTDLRequest(downloadItem)
                         request = req
 

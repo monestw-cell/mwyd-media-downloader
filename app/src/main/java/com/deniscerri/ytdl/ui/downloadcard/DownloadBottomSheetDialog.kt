@@ -50,6 +50,7 @@ import com.deniscerri.ytdl.receiver.ShareActivity
 import com.deniscerri.ytdl.ui.BaseActivity
 import com.deniscerri.ytdl.ui.more.cookies.WebViewActivity
 import com.deniscerri.ytdl.util.Extensions.getIDFromYoutubeURL
+import com.deniscerri.ytdl.util.InfoPrefetcher
 import com.deniscerri.ytdl.util.UiUtil
 import com.facebook.shimmer.ShimmerFrameLayout
 import com.google.android.material.bottomsheet.BottomSheetBehavior
@@ -128,6 +129,12 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
         result = res
         currentDownloadItem = dwl
         incognito = currentDownloadItem?.incognito ?: sharedPreferences.getBoolean("incognito", false)
+
+        // Start yt-dlp's extraction now, while the user picks a quality,
+        // so tapping Download starts the transfer right away.
+        if (result.playlistURL.isNullOrBlank() && result.url.isNotBlank()) {
+            InfoPrefetcher.prefetch(requireContext(), result.url)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

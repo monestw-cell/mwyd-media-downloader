@@ -550,4 +550,8 @@
     <string name="height">الارتفاع</string>
     <string name="crop_validation_exceeds_w">X+W يتجاوز %d</string>
     <string name="crop_validation_exceeds_h">Y+H يتجاوز %d</string>
+    <string name="download_reading_info">جارٍ قراءة معلومات الفيديو…</string>
+    <string name="download_starting">جارٍ بدء التنزيل…</string>
+    <string name="download_progress_of">%1$s من %2$s</string>
+    <string name="download_time_left">متبقي %1$s</string>
 </resources>

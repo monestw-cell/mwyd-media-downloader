@@ -560,4 +560,8 @@
     <string name="player_client_not_empty">Player Client tag shouldn\'t be empty</string>
     <string name="player_client_already_created">Player Client is already created</string>
     <string name="write_atleast_one_potoken">You need to write at least one PO Token</string>
+    <string name="download_reading_info">Reading video info…</string>
+    <string name="download_starting">Starting download…</string>
+    <string name="download_progress_of">%1$s of %2$s</string>
+    <string name="download_time_left">%1$s left</string>
 </resources>
