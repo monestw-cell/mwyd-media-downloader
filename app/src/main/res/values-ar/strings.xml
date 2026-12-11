@@ -105,6 +105,8 @@
     <string name="running">الجارية</string>
     <string name="command">الأوامر</string>
     <string name="import_from_clipboard">استيراد من الحافظة</string>
+    <string name="import_cookie_file">استيراد ملف cookies.txt</string>
+    <string name="cookie_file_imported">تم استيراد ملفات تعريف الارتباط</string>
     <string name="shortcuts">الاختصارات</string>
     <string name="create_template">إنشاء قالب</string>
     <string name="export_from_clipboard">نسخ الى الحافظة</string>

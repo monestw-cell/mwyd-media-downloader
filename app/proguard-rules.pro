@@ -80,6 +80,8 @@
 
 -keep class com.deniscerri.** { *; }
 -keep class org.apache.commons.compress.archivers.zip.** { *; }
+-dontwarn com.github.luben.zstd.**
+-dontwarn org.tukaani.xz.**
 
 # Keep `Companion` object fields of serializable classes.
 # This avoids serializer lookup through `getDeclaredClasses` as done for named companion objects.

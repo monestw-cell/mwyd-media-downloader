@@ -41,11 +41,11 @@ import com.google.android.material.floatingactionbutton.ExtendedFloatingActionBu
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.slider.Slider
 import com.google.android.material.snackbar.Snackbar
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.CancellationException
 
 
 class DownloadLogFragment : Fragment() {
@@ -79,7 +79,7 @@ class DownloadLogFragment : Fragment() {
 
         topAppBar = view.findViewById(R.id.title)
         topAppBar.setNavigationOnClickListener {
-            mainActivity.onBackPressedDispatcher.onBackPressed()
+            requestBackNavigation()
         }
 
         content = view.findViewById(R.id.content)
@@ -106,22 +106,24 @@ class DownloadLogFragment : Fragment() {
 
         logID = arguments?.getLong("logID")
         if (logID == null || logID == 0L) {
-            mainActivity.onBackPressedDispatcher.onBackPressed()
+            requestBackNavigation()
+            return
         }
-
 
         logViewModel = ViewModelProvider(this)[LogViewModel::class.java]
 
-        CoroutineScope(Dispatchers.IO).launch {
-            runCatching {
-                val logItem = logViewModel.getItemById(logID!!) ?: throw Exception()
-                withContext(Dispatchers.Main){
-                    topAppBar.title = logItem.title
-                }
-            }.onFailure {
-                withContext(Dispatchers.Main) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val logItem = withContext(Dispatchers.IO) {
+                    logViewModel.getItemById(logID!!)
+                } ?: throw IllegalStateException("Log entry no longer exists")
+                topAppBar.title = logItem.title
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (isAdded) {
                     Toast.makeText(requireContext(), "Log is deleted!", Toast.LENGTH_SHORT).show()
-                    mainActivity.onBackPressedDispatcher.onBackPressed()
+                    requestBackNavigation()
                 }
             }
         }
@@ -259,5 +261,13 @@ class DownloadLogFragment : Fragment() {
     private fun updateAutoScrollState() {
         val canVerticallyScroll = contentScrollView.canScrollVertically(1)
         scrollDownBtn?.isVisible = canVerticallyScroll
+    }
+
+    private fun requestBackNavigation() {
+        view?.post {
+            if (isAdded && !parentFragmentManager.isStateSaved) {
+                mainActivity.onBackPressedDispatcher.onBackPressed()
+            }
+        }
     }
 }

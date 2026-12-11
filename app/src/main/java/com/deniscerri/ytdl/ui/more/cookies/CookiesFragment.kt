@@ -8,6 +8,7 @@ import android.content.SharedPreferences
 import android.graphics.Canvas
 import android.graphics.Color
 import android.os.Bundle
+import android.util.Log
 import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.View
@@ -17,6 +18,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.RelativeLayout
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.core.widget.doOnTextChanged
@@ -51,8 +53,26 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.coroutines.cancellation.CancellationException
 
 class CookiesFragment : Fragment(), CookieAdapter.OnItemClickListener {
+    private val cookieFileImportLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri == null) return@registerForActivityResult
+            lifecycleScope.launch {
+                try {
+                    val imported = cookiesViewModel.importFromFile(uri)
+                    if (imported) useCookies.isChecked = true
+                    val message = if (imported) R.string.cookie_file_imported else R.string.couldnt_parse_file
+                    Snackbar.make(recyclerView, message, Snackbar.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Log.e("CookiesFragment", "Failed to import cookies file", e)
+                    Snackbar.make(recyclerView, R.string.couldnt_parse_file, Snackbar.LENGTH_LONG).show()
+                }
+            }
+        }
+
     private lateinit var recyclerView: RecyclerView
     private lateinit var listAdapter: CookieAdapter
     private lateinit var topAppBar: MaterialToolbar
@@ -147,6 +167,9 @@ class CookiesFragment : Fragment(), CookieAdapter.OnItemClickListener {
                     lifecycleScope.launch(Dispatchers.IO){
                         cookiesViewModel.importFromClipboard()
                     }
+                }
+                R.id.import_file -> {
+                    cookieFileImportLauncher.launch(arrayOf("text/plain", "*/*"))
                 }
                 R.id.export_clipboard -> {
                     cookiesViewModel.exportToClipboard()

@@ -6,7 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteDatabase.OPEN_READONLY
-import android.util.Log
+import android.net.Uri
 import android.webkit.CookieManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LiveData
@@ -18,9 +18,11 @@ import com.deniscerri.ytdl.database.models.CookieItem
 import com.deniscerri.ytdl.database.repository.CookieRepository
 import com.deniscerri.ytdl.ui.more.cookies.WebViewActivity
 import com.deniscerri.ytdl.util.FileUtil
+import com.deniscerri.ytdl.util.NetscapeCookieFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Date
 
@@ -150,11 +152,14 @@ class CookieViewModel(private val application: Application) : AndroidViewModel(a
     }
 
     fun updateCookiesFile() = viewModelScope.launch(Dispatchers.IO) {
+        writeCookiesFile()
+    }
+
+    private suspend fun writeCookiesFile() = withContext(Dispatchers.IO) {
         val cookies = repository.getAllEnabled()
         val cookieTXT = StringBuilder(cookieHeader)
         FileUtil.getCookieFile(application, true){ c ->
             val cookieFile = File(c)
-            if (cookies.isEmpty()) cookieFile.apply { writeText("") }
             cookies.forEach {
                 it.content.lines().forEach {line ->
                     if (! cookieTXT.contains(line)) cookieTXT.append(it.content)
@@ -173,7 +178,6 @@ class CookieViewModel(private val application: Application) : AndroidViewModel(a
             val clipboard: ClipboardManager =
                 application.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             var clip = clipboard.primaryClip!!.getItemAt(0).text
-            Log.e("Aaa", clip.toString())
 
             if (clip.startsWith("# Netscape HTTP Cookie File")){
                 clip = clip.removePrefix(cookieHeader)
@@ -185,11 +189,41 @@ class CookieViewModel(private val application: Application) : AndroidViewModel(a
                     true
                 )
                 insert(cookie)
-                updateCookiesFile()
+                writeCookiesFile()
             }
         }catch (e: Exception){
             e.printStackTrace()
         }
+    }
+
+    suspend fun importFromFile(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        val content = application.contentResolver.openInputStream(uri)?.use { input ->
+            input.bufferedReader().use { reader ->
+                val maxChars = 5 * 1024 * 1024
+                val text = StringBuilder()
+                val buffer = CharArray(8192)
+                while (true) {
+                    val read = reader.read(buffer, 0, minOf(buffer.size, maxChars + 1 - text.length))
+                    if (read == -1) break
+                    text.append(buffer, 0, read)
+                    if (text.length > maxChars) return@withContext false
+                }
+                text.toString()
+            }
+        } ?: return@withContext false
+
+        if (!NetscapeCookieFile.isValid(content)) return@withContext false
+
+        val cookie = CookieItem(
+            0,
+            "",
+            content,
+            "Cookie file import at [${Date()}]",
+            true
+        )
+        insert(cookie)
+        writeCookiesFile()
+        true
     }
 
     fun exportToClipboard() = viewModelScope.launch {
