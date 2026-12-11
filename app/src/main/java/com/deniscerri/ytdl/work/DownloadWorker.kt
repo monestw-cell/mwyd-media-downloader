@@ -35,6 +35,7 @@ import com.deniscerri.ytdl.util.Extensions.getMediaDuration
 import com.deniscerri.ytdl.util.Extensions.toStringDuration
 import com.deniscerri.ytdl.util.FileUtil
 import com.deniscerri.ytdl.util.InfoPrefetcher
+import com.deniscerri.ytdl.util.extractors.ytdlp.QuickInfoJson
 import com.deniscerri.ytdl.util.NotificationUtil
 import com.deniscerri.ytdl.util.SubtitleAdjuster
 import com.deniscerri.ytdl.util.WorkerEventBus
@@ -48,7 +49,9 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
+import java.text.SimpleDateFormat
 import java.util.Collections
+import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -191,7 +194,20 @@ class DownloadWorker(
                     try {
                     val logString = StringBuilder()
                     var logItem: LogItem? = null
-                    val logDownloads = sharedPreferences.getBoolean("log_downloads", false) && !downloadItem.incognito
+                    val logDownloads = sharedPreferences.getBoolean("log_downloads", true) && !downloadItem.incognito
+                    val startedAt = System.currentTimeMillis()
+                    val stepLines = StringBuilder()
+                    var quickInfoJson: File? = null
+                    val clock = SimpleDateFormat("HH:mm:ss", Locale.US)
+                    fun elapsed(): String = String.format(Locale.US, "%.1fs", (System.currentTimeMillis() - startedAt) / 1000.0)
+                    // one timestamped line in this video's log, so slow steps can be seen afterwards
+                    suspend fun step(text: String) {
+                        val line = "[${clock.format(Date())}] $text"
+                        stepLines.append(line).append('\n')
+                        if (logDownloads && logItem != null && logItem!!.id > 0L) {
+                            logRepo.update(line, logItem!!.id)
+                        }
+                    }
 
                     val writtenPath = downloadItem.format.format_note.contains("-P ")
                     val noCache = writtenPath || (!sharedPreferences.getBoolean("cache_downloads", true) && File(FileUtil.formatPath(downloadItem.downloadPath)).canWrite())
@@ -203,13 +219,47 @@ class DownloadWorker(
                     var commandString = ""
                     var initialLogDetails = ""
 
+                    val logHeader = "Title: ${downloadItem.title}\n" +
+                            "URL: ${downloadItem.url}\n" +
+                            "Type: ${downloadItem.type}\n" +
+                            "Format: ${downloadItem.format.format_id} ${downloadItem.format.format_note}\n\n"
+
                     runCatching {
+                        // Open this video's log right away, so it can be read while the download is still starting
+                        if (logDownloads) {
+                            val startLog = LogItem(
+                                0,
+                                downloadItem.title.ifBlank { downloadItem.playlistTitle.ifEmpty { downloadItem.url } },
+                                logHeader,
+                                downloadItem.format,
+                                downloadItem.type,
+                                System.currentTimeMillis(),
+                            )
+                            startLog.id = logRepo.insert(startLog)
+                            logItem = startLog
+                            downloadItem.logID = startLog.id
+                            downloadItem.status = DownloadRepository.Status.Active.toString()
+                            dao.update(downloadItem)
+                        }
+                        step(resources.getString(R.string.log_step_started))
+
                         RuntimeManager.getInstance().assertInit(context)
 
-                        // The download sheet already started yt-dlp's extraction for this link.
-                        // Wait for that run instead of starting a second one, so the request below
-                        // can load the cached info and start transferring immediately.
-                        if (downloadItem.playlistURL.isNullOrBlank() && InfoPrefetcher.isRunning(downloadItem.url)) {
+                        // The sheet already resolved every stream with NewPipe. Hand those links to yt-dlp
+                        // so it doesn't repeat the whole extraction before the transfer can start.
+                        val hasCachedInfo = downloadItem.playlistURL.isNullOrBlank() && ytdlpUtil.hasFreshInfoJson(downloadItem.url)
+                        if (!hasCachedInfo && downloadItem.playlistURL.isNullOrBlank()) {
+                            quickInfoJson = QuickInfoJson.write(context, downloadItem)
+                        }
+                        when {
+                            hasCachedInfo -> step(resources.getString(R.string.log_step_cached_info))
+                            quickInfoJson != null -> step(resources.getString(R.string.log_step_quick_info))
+                        }
+
+                        // Without usable links, wait for the extraction the sheet started instead of
+                        // starting a second one, so the request below can load its cached info.
+                        if (!hasCachedInfo && quickInfoJson == null && downloadItem.playlistURL.isNullOrBlank() && InfoPrefetcher.isRunning(downloadItem.url)) {
+                            step(resources.getString(R.string.log_step_waiting_info))
                             notificationUtil.updateDownloadNotification(
                                 downloadItem.id.toInt(),
                                 resources.getString(R.string.download_reading_info), 0, 0,
@@ -217,6 +267,7 @@ class DownloadWorker(
                                 NotificationUtil.DOWNLOAD_SERVICE_CHANNEL_ID
                             )
                             InfoPrefetcher.awaitIfRunning(downloadItem.url)
+                            step(resources.getString(R.string.log_step_info_ready, elapsed()))
 
                             // the user may have paused or cancelled from the notification while we waited
                             when (runCatching { dao.checkStatus(downloadItem.id) }.getOrNull()) {
@@ -226,7 +277,11 @@ class DownloadWorker(
                             }
                         }
 
-                        val req = ytdlpUtil.buildYTDLRequest(downloadItem)
+                        if (!hasCachedInfo && quickInfoJson == null && !ytdlpUtil.hasFreshInfoJson(downloadItem.url)) {
+                            step(resources.getString(R.string.log_step_full_extraction))
+                        }
+
+                        val req = ytdlpUtil.buildYTDLRequest(downloadItem, quickInfoJson)
                         request = req
 
                         // DISABLED BECAUSE YT_DLP CONSIDERS DOWNLOAD FAILURE IF -U PART FAILS, #1043
@@ -241,25 +296,25 @@ class DownloadWorker(
                         notificationUtil.cancelDownloadNotification(NotificationUtil.DOWNLOAD_RESUME_NOTIFICATION_ID + downloadItem.id.toInt())
 
                         commandString = ytdlpUtil.parseYTDLRequestString(req)
-                        initialLogDetails = "Downloading:\n" +
-                                "Title: ${downloadItem.title}\n" +
-                                "URL: ${downloadItem.url}\n" +
-                                "Type: ${downloadItem.type}\n" +
-                                "Command:\n$commandString \n\n"
+                        val commandBlock = "Command:\n$commandString \n\n"
+                        if (logDownloads && logItem != null && logItem!!.id > 0L) {
+                            logRepo.update(commandBlock, logItem!!.id)
+                        }
+                        step(resources.getString(R.string.log_step_running))
+                        initialLogDetails = logHeader + stepLines.toString() + "\n" + commandBlock
                         logString.append(initialLogDetails)
-                        val createdLog = LogItem(
-                            0,
-                            downloadItem.title.ifBlank { downloadItem.playlistTitle.ifEmpty { downloadItem.url } },
-                            logString.toString(),
-                            downloadItem.format,
-                            downloadItem.type,
-                            System.currentTimeMillis(),
-                        )
-
-                        if (logDownloads) createdLog.id = logRepo.insert(createdLog)
-                        logItem = createdLog
-                        downloadItem.logID = createdLog.id
+                        if (logItem == null) {
+                            logItem = LogItem(
+                                0,
+                                downloadItem.title.ifBlank { downloadItem.playlistTitle.ifEmpty { downloadItem.url } },
+                                logString.toString(),
+                                downloadItem.format,
+                                downloadItem.type,
+                                System.currentTimeMillis(),
+                            )
+                        }
                         dao.update(downloadItem)
+                        val firstOutput = java.util.concurrent.atomic.AtomicBoolean(false)
 
                         RuntimeManager.getInstance().destroyProcessById(downloadItem.id.toString())
                         RuntimeManager.getInstance().execute(
@@ -268,6 +323,13 @@ class DownloadWorker(
                             redirectErrorStream = true,
                             usingCacheDir = true
                         ){ progress, _, line ->
+                            if (firstOutput.compareAndSet(false, true)) {
+                                val firstLine = "[${clock.format(Date())}] " + resources.getString(R.string.log_step_first_output, elapsed())
+                                stepLines.append(firstLine).append('\n')
+                                CoroutineScope(Dispatchers.IO).launch {
+                                    if (logDownloads && logItem != null && logItem!!.id > 0L) logRepo.update(firstLine, logItem!!.id)
+                                }
+                            }
                             WorkerEventBus.post(WorkerProgress(progress.toInt(), line, downloadItem.id, downloadItem.logID))
                             val title: String = downloadItem.title.ifEmpty { downloadItem.url }
                             notificationUtil.updateDownloadNotification(
@@ -411,7 +473,8 @@ class DownloadWorker(
                                             downloadItem.format,
                                             downloadItem.format.filesize,
                                             downloadItem.id,
-                                            commandString)
+                                            commandString,
+                                            logItem?.id?.takeIf { logDownloads && it > 0L })
                                         historyDao.insert(historyItem)
                                     }
                                 }
@@ -439,13 +502,17 @@ class DownloadWorker(
 
                             dao.delete(downloadItem.id)
 
-                            if (logDownloads && logItem != null){
-                                logRepo.update(initialLogDetails + it.out, logItem!!.id, true)
+                            if (logDownloads && logItem != null && logItem!!.id > 0L){
+                                val finish = StringBuilder()
+                                finalPaths.forEach { p -> finish.append("[${clock.format(Date())}] ").append(resources.getString(R.string.log_step_saved, p)).append('\n') }
+                                finish.append("[${clock.format(Date())}] ").append(resources.getString(R.string.log_step_finished, elapsed()))
+                                logRepo.update(logHeader + stepLines.toString() + "\n" + "Command:\n$commandString \n\n" + it.out + "\n" + finish.toString(), logItem!!.id, true)
                             }
                         }
 
                     }.onFailure {
                         request?.let { FileUtil.deleteConfigFiles(it) }
+                        QuickInfoJson.delete(quickInfoJson)
                         withContext(Dispatchers.Main){
                             notificationUtil.cancelDownloadNotification(downloadItem.id.toInt())
                         }
@@ -455,6 +522,7 @@ class DownloadWorker(
                         val isCancelled = currentStatus == DownloadRepository.Status.Cancelled || this@DownloadWorker.isStopped
 
                         if (isPaused) {
+                            runCatching { step(resources.getString(R.string.log_step_paused)) }
                             // Preserving partial files (.part) for resume; keeping status as Paused without error
                             downloadItem.status = DownloadRepository.Status.Paused.toString()
                             runBlocking {
@@ -489,6 +557,7 @@ class DownloadWorker(
 
                         if (logDownloads && activeLog.id > 0L){
                             logRepo.update(it.message ?: "", activeLog.id)
+                            logRepo.update("[${clock.format(Date())}] " + resources.getString(R.string.log_step_failed, elapsed()), activeLog.id)
                         }else if (logDownloads){
                             logString.append("${it.message ?: it.stackTraceToString()}\n")
                             activeLog.content = logString.toString()
@@ -518,6 +587,7 @@ class DownloadWorker(
                         WorkerEventBus.post(WorkerProgress(100, it.toString(), downloadItem.id, downloadItem.logID))
                     }
                 } finally {
+                    QuickInfoJson.delete(quickInfoJson)
                     runningYTDLInstances.remove(downloadItem.id)
                 }
             }

@@ -579,4 +579,17 @@
     <string name="quick_start_download">Download</string>
     <string name="quick_download_with">Download · %1$s</string>
     <string name="quick_size_unknown">Size unknown</string>
+    <string name="download_log">Download log</string>
+    <string name="log_step_started">Download started</string>
+    <string name="log_step_quick_info">Using the video info already loaded in the download sheet, so yt-dlp skips its own extraction</string>
+    <string name="log_step_cached_info">Using video info saved earlier</string>
+    <string name="log_step_waiting_info">Waiting for the video info that started loading when the sheet opened</string>
+    <string name="log_step_info_ready">Video info ready after %1$s</string>
+    <string name="log_step_full_extraction">No saved video info, yt-dlp reads it now</string>
+    <string name="log_step_running">Starting yt-dlp</string>
+    <string name="log_step_first_output">yt-dlp answered after %1$s</string>
+    <string name="log_step_finished">Finished in %1$s</string>
+    <string name="log_step_saved">Saved to %1$s</string>
+    <string name="log_step_failed">Failed after %1$s</string>
+    <string name="log_step_paused">Paused</string>
 </resources>

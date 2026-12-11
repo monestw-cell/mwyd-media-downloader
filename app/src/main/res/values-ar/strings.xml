@@ -573,4 +573,17 @@
     <string name="tools_section_downloads">التنزيلات</string>
     <string name="tools_section_account">الحساب والمصادر</string>
     <string name="tools_section_system">النظام</string>
+    <string name="download_log">سجل التنزيل</string>
+    <string name="log_step_started">بدأ التنزيل</string>
+    <string name="log_step_quick_info">استخدام معلومات الفيديو اللي انقرأت بنافذة التنزيل، فـ yt-dlp ما بيعيد القراءة</string>
+    <string name="log_step_cached_info">استخدام معلومات الفيديو المحفوظة من قبل</string>
+    <string name="log_step_waiting_info">انتظار معلومات الفيديو اللي بدأت تنقرأ لما انفتحت النافذة</string>
+    <string name="log_step_info_ready">معلومات الفيديو جاهزة بعد %1$s</string>
+    <string name="log_step_full_extraction">ما في معلومات محفوظة، yt-dlp بيقرأها الآن</string>
+    <string name="log_step_running">تشغيل yt-dlp</string>
+    <string name="log_step_first_output">أول رد من yt-dlp بعد %1$s</string>
+    <string name="log_step_finished">انتهى خلال %1$s</string>
+    <string name="log_step_saved">انحفظ في %1$s</string>
+    <string name="log_step_failed">فشل بعد %1$s</string>
+    <string name="log_step_paused">متوقف مؤقتاً</string>
 </resources>

@@ -493,6 +493,9 @@ class HistoryFragment : Fragment(), HistoryPaginatedAdapter.OnItemClickListener{
                     }
                     historyViewModel.delete(it, false)
                 },
+                openLog = { logID ->
+                    findNavController().navigate(R.id.downloadLogFragment, bundleOf("logID" to logID))
+                },
                 redownloadShowDownloadCard = {
                     downloadCardViewModel.setResultItem(downloadViewModel.createResultItemFromHistory(it))
                     downloadCardViewModel.setDownloadItem(null)

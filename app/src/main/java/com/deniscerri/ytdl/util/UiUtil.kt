@@ -766,6 +766,7 @@ object UiUtil {
         removeItem: (item:HistoryItem, removeFiles: Boolean) -> Unit,
         redownloadItem: (HistoryItem) -> Unit,
         redownloadShowDownloadCard: (HistoryItem) -> Unit,
+        openLog: ((Long) -> Unit)? = null,
     ){
         val bottomSheet = BottomSheetDialog(context)
         bottomSheet.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -889,6 +890,16 @@ object UiUtil {
 
         command?.setOnClickListener {
             showGeneratedCommand(context, preferences, item.command)
+        }
+
+        // the log of the download that produced this file
+        bottomSheet.findViewById<Chip>(R.id.download_log)?.apply {
+            val logID = item.logID
+            isVisible = logID != null && logID > 0L && openLog != null
+            setOnClickListener {
+                bottomSheet.dismiss()
+                if (logID != null) openLog?.invoke(logID)
+            }
         }
 
         val availableFiles = item.downloadPath.filter { FileUtil.exists(it) }

@@ -900,7 +900,12 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
     }
 
     @SuppressLint("RestrictedApi")
-    fun buildYTDLRequest(downloadItem: DownloadItem) : YTDLRequest {
+    /**
+     * @param quickInfoJson an info json built from the formats the download sheet already has
+     * (see [QuickInfoJson]). Used when no yt-dlp info json is cached, so the download skips
+     * yt-dlp's own extraction and starts transferring right away.
+     */
+    fun buildYTDLRequest(downloadItem: DownloadItem, quickInfoJson: File? = null) : YTDLRequest {
         var useItemURL = sharedPreferences.getBoolean("use_itemurl_instead_playlisturl", false)
         // for /releases youtube channel playlists that have playlists inside of them, cant use indexing or match filter id, so download on its own
         if (downloadItem.url.isYoutubeURL() && downloadItem.url.getIDFromYoutubeURL() == null) {
@@ -1136,6 +1141,9 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
                 val isResuming = downDir.exists() && (downDir.listFiles()?.any { it.name.endsWith(".part") || it.name.endsWith(".ytdl") } == true)
                 if (!isResuming && infoJsonFile != null && infoJsonFile.length() > 0 && System.currentTimeMillis() - infoJsonFile.lastModified() <= INFO_JSON_MAX_AGE_MS) {
                     request.addOption("--load-info-json", infoJsonFile.absolutePath)
+                }else if (!isResuming && quickInfoJson != null && quickInfoJson.isFile && quickInfoJson.length() > 0) {
+                    // yt-dlp falls back to the page URL by itself if these links are refused
+                    request.addOption("--load-info-json", quickInfoJson.absolutePath)
                 }else {
                     ytDlRequest.addWriteInfoJson(infoJsonURL)
                 }
