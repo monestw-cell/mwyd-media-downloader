@@ -244,6 +244,8 @@ class DownloadWorker(
                     val keepCache = sharedPreferences.getBoolean("keep_cache", false)
                     val cacheDir = FileUtil.getCacheDownloadsPath(context)
                     val tempFileDir = File(cacheDir, downloadItem.id.toString())
+                    // the finished video is written here, inside the download folder (see FileUtil.getStageDir)
+                    val stageDir = if (noCache) null else FileUtil.getStageDir(context, downloadItem)
                     var request: YTDLRequest? = null
                     var commandString = ""
                     var initialLogDetails = ""
@@ -330,6 +332,13 @@ class DownloadWorker(
                         downloadItem.status = DownloadRepository.Status.Active.toString()
 
                         tempFileDir.mkdirs()
+                        stageDir?.parentFile?.let { hidden ->
+                            runCatching {
+                                hidden.mkdirs()
+                                // keep half-finished videos out of the gallery
+                                File(hidden, ".nomedia").let { n -> if (!n.exists()) n.createNewFile() }
+                            }
+                        }
                         notificationUtil.cancelDownloadNotification(NotificationUtil.DOWNLOAD_RESUME_NOTIFICATION_ID + downloadItem.id.toInt())
 
                         commandString = ytdlpUtil.parseYTDLRequestString(req)
@@ -575,6 +584,7 @@ class DownloadWorker(
                                     val singleSubLang = rawSubLang.split(",").map { it.trim().removeSuffix(".*") }.filter { it.isNotBlank() }.let { if (it.size == 1) it[0] else null }
                                     if (singleSubLang != null && singleSubLang != "all") {
                                         filterSingleSubtitleFile(tempFileDir, singleSubLang)
+                                        stageDir?.takeIf { d -> d.exists() }?.let { d -> filterSingleSubtitleFile(d, singleSubLang) }
                                     }
 
                                     if (trimRange != null) {
@@ -605,7 +615,17 @@ class DownloadWorker(
                                         FileUtil.moveFile(tempFileDir.absoluteFile,context, downloadLocation, keepCache){ p ->
                                             WorkerEventBus.post(WorkerProgress(p, savingText, downloadItem.id, downloadItem.logID))
                                         }
-                                    }.filter { !it.matches("\\.(description)|(txt)\$".toRegex()) }.toMutableList()
+                                    }.toMutableList()
+                                    // the video itself, already on the same storage: a rename
+                                    if (stageDir != null && stageDir.exists()) {
+                                        finalPaths.addAll(withContext(Dispatchers.IO) {
+                                            FileUtil.moveFile(stageDir.absoluteFile, context, downloadLocation, false) { p ->
+                                                WorkerEventBus.post(WorkerProgress(p, savingText, downloadItem.id, downloadItem.logID))
+                                            }
+                                        })
+                                        FileUtil.deleteStageDir(stageDir)
+                                    }
+                                    finalPaths = finalPaths.filter { !it.matches("\\.(description)|(txt)\$".toRegex()) }.toMutableList()
                                     saveTookMs = System.currentTimeMillis() - saveStartedAt
                                 }catch (e: Exception){
                                     e.printStackTrace()
@@ -733,6 +753,7 @@ class DownloadWorker(
 
                         if (isCancelled) {
                             tempFileDir.deleteRecursively()
+                            FileUtil.deleteStageDir(stageDir)
                             return@onFailure
                         }
 

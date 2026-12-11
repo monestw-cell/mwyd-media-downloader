@@ -289,6 +289,177 @@ class _NoFaststartPopen(_OrigPopen):
 
 _ffmpeg_pp.Popen = _NoFaststartPopen
 
+# The finished video in one write. Normally the merge writes the whole file, then adding the title and
+# chapters writes it all again, then the app copies it out of its cache into the download folder: three
+# full writes, which for a 4K video take longer than the download. Instead:
+#  - SponsorBlock and the chapter marks are worked out before the merge (the segments were fetched
+#    during the download), and the title, metadata and chapters go into the merge itself, so the
+#    separate metadata pass has nothing left to do;
+#  - when the app asks for the result in another folder (-P home: with -P temp:), the merge writes it
+#    there directly, so the move at the end is a rename on the same storage.
+# Anything unusual (cuts requested, a format other than mp4, an error) falls back to yt-dlp's own way.
+# --- finishing patches start
+import copy as _copy  # noqa: E402
+
+from yt_dlp.postprocessor.common import PostProcessor as _PP  # noqa: E402
+from yt_dlp.postprocessor.ffmpeg import FFmpegMergerPP, FFmpegMetadataPP  # noqa: E402
+from yt_dlp.postprocessor.modify_chapters import ModifyChaptersPP  # noqa: E402
+from yt_dlp.utils import prepend_extension as _prepend_ext, replace_extension as _replace_ext  # noqa: E402
+
+_orig_merger_run = FFmpegMergerPP.run
+_orig_metadata_run = FFmpegMetadataPP.run
+_orig_modify_chapters_run = ModifyChaptersPP.run
+_orig_sponsorblock_run = SponsorBlockPP.run
+
+
+def _pp_of(ydl, cls):
+    for pp in (getattr(ydl, '_pps', {}).get('post_process') or []):
+        if isinstance(pp, cls):
+            return pp
+    return None
+
+
+def _cuts_requested(mc):
+    return bool(mc._remove_sponsor_segments or mc._remove_chapters_patterns or mc._ranges_to_remove)
+
+
+def _metadata_key(meta, info):
+    chapters = [(c.get('start_time'), c.get('end_time'), c.get('title')) for c in info.get('chapters') or []]
+    opts = [a for o in meta._get_metadata_opts(info) for a in o] if meta._add_metadata else []
+    return repr((chapters if meta._add_chapters else [], opts))
+
+
+def _fold_plan(merger, info):
+    """Works out now what SponsorBlock, the chapter marks and the metadata pass would do after the
+    merge. Returns (chapters file or None, metadata options, key) or None to merge the usual way."""
+    ydl = merger._downloader
+    meta = _pp_of(ydl, FFmpegMetadataPP)
+    if meta is None or info.get('ext') not in ('mp4', 'm4v', 'mov'):
+        return None
+    mc = _pp_of(ydl, ModifyChaptersPP)
+    if mc is not None and _cuts_requested(mc):
+        return None
+    sb = _pp_of(ydl, SponsorBlockPP)
+    video_part = next((f.get('filepath') for f in info.get('requested_formats') or []
+                       if f.get('vcodec') != 'none' and f.get('filepath')), None)
+    if not video_part or not os.path.exists(video_part):
+        return None
+    # work on a copy, so that if anything fails here the usual post-processors start from scratch
+    work = dict(info)
+    work['chapters'] = _copy.deepcopy(info.get('chapters'))
+    work['filepath'] = video_part  # these only read the duration from it
+    if sb is not None:
+        _orig_sponsorblock_run(sb, work)
+    if mc is not None:
+        _orig_modify_chapters_run(mc, work)
+    meta._fixup_chapters(work)
+    chapters_file = None
+    if meta._add_chapters and work.get('chapters'):
+        chapters_file = _replace_ext(info['filepath'], 'meta')
+        list(FFmpegMetadataPP._get_chapter_opts(work['chapters'], chapters_file))
+    opts = [a for o in meta._get_metadata_opts(work) for a in o] if meta._add_metadata else []
+    if chapters_file is None and not opts:
+        return None
+    for key in ('chapters', 'sponsorblock_chapters'):
+        if key in work:
+            info[key] = work[key]
+    return chapters_file, opts, _metadata_key(meta, info)
+
+
+@_PP._restrict_to(images=False)
+def _merger_run(self, info):
+    filename = info['filepath']
+    target = filename
+    final_dir = info.get('__finaldir')
+    if final_dir and os.path.abspath(final_dir) != os.path.dirname(os.path.abspath(filename)):
+        try:
+            os.makedirs(final_dir, exist_ok=True)
+            if os.access(final_dir, os.W_OK):
+                target = os.path.join(final_dir, os.path.basename(filename))
+        except OSError:
+            target = filename
+    try:
+        plan = _fold_plan(self, info)
+    except Exception as e:
+        self.write_debug(f'Adding the title and chapters after the merge instead: {e}')
+        plan = None
+    if plan is None and target == filename:
+        return _orig_merger_run(self, info)
+
+    chapters_file, meta_opts, key = plan or (None, [], None)
+    inputs = list(info['__files_to_merge'])
+    args = ['-c', 'copy']
+    audio_streams = 0
+    for (i, fmt) in enumerate(info['requested_formats']):
+        if fmt.get('acodec') != 'none':
+            args.extend(['-map', f'{i}:a:0'])
+            aac_fixup = fmt['protocol'].startswith('m3u8') and self.get_audio_codec(fmt['filepath']) == 'aac'
+            if aac_fixup:
+                args.extend([f'-bsf:a:{audio_streams}', 'aac_adtstoasc'])
+            audio_streams += 1
+        if fmt.get('vcodec') != 'none':
+            args.extend(['-map', f'{i}:v:0'])
+    if chapters_file:
+        args.extend(['-map_metadata', str(len(inputs)), '-map_chapters', str(len(inputs))])
+        inputs.append(chapters_file)
+    args.extend(meta_opts)
+
+    temp_filename = _prepend_ext(target, 'temp')
+    self.to_screen(f'Merging formats into "{target}"' + (' with the title and chapters' if plan else ''))
+    try:
+        self.run_ffmpeg_multiple_files(inputs, temp_filename, args)
+        os.replace(temp_filename, target)
+    except BaseException:
+        try:
+            os.remove(temp_filename)
+        except OSError:
+            pass
+        raise
+    finally:
+        if chapters_file:
+            try:
+                os.remove(chapters_file)
+            except OSError:
+                pass
+    info['filepath'] = target
+    if plan:
+        info['__mwyd_folded'] = key
+    return info['__files_to_merge'], info
+
+
+FFmpegMergerPP.run = _merger_run
+
+
+def _sponsorblock_run(self, info):
+    if info.get('__mwyd_folded') is not None:
+        return [], info  # already done before the merge
+    return _orig_sponsorblock_run(self, info)
+
+
+def _modify_chapters_run(self, info):
+    if info.get('__mwyd_folded') is not None and not _cuts_requested(self):
+        return [], info
+    return _orig_modify_chapters_run(self, info)
+
+
+def _metadata_run(self, info):
+    folded = info.get('__mwyd_folded')
+    if folded is not None:
+        try:
+            same = folded == _metadata_key(self, info)
+        except Exception:
+            same = False
+        if same:
+            self.to_screen('The title and chapters were added while merging')
+            return [], info
+    return _orig_metadata_run(self, info)
+
+
+SponsorBlockPP.run = _sponsorblock_run
+ModifyChaptersPP.run = _modify_chapters_run
+FFmpegMetadataPP.run = _metadata_run
+# --- finishing patches end
+
 
 # ---------------------------------------------------------------------------------------------
 # The server.

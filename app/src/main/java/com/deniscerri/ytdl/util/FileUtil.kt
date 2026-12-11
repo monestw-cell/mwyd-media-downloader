@@ -334,6 +334,35 @@ object FileUtil {
         return "${getCachePath(context)}dl"
     }
 
+    /**
+     * Where yt-dlp puts the finished video of a download: a hidden folder inside the download folder
+     * itself. The merge then writes the video straight onto the storage it ends up on, and saving it is
+     * a rename instead of copying the whole file over from the app's cache. The parts still download
+     * into the cache. Null when the download folder can't be written to as a plain path, when the user
+     * turned the cache off, or for downloads the app edits afterwards in the cache folder.
+     */
+    fun getStageDir(context: Context, item: com.deniscerri.ytdl.database.models.DownloadItem): File? {
+        if (item.type != com.deniscerri.ytdl.database.enums.DownloadType.video) return null
+        if (item.downloadSections.isNotBlank() || item.videoPreferences.splitByChapters) return null
+        if (!PreferenceManager.getDefaultSharedPreferences(context).getBoolean("cache_downloads", true)) return null
+        val dest = File(formatPath(item.downloadPath))
+        if (!dest.canWrite()) return null
+        return File(File(dest, STAGE_FOLDER), item.id.toString())
+    }
+
+    const val STAGE_FOLDER = ".mwyd-temp"
+
+    /** Removes a download's folder in [getStageDir], and the hidden parent once nothing else is in it. */
+    fun deleteStageDir(stageDir: File?) {
+        if (stageDir == null) return
+        runCatching { stageDir.deleteRecursively() }
+        runCatching {
+            val parent = stageDir.parentFile ?: return@runCatching
+            val left = parent.listFiles()?.filter { it.name != ".nomedia" }
+            if (left.isNullOrEmpty()) parent.deleteRecursively()
+        }
+    }
+
     fun getCacheYTDLPPath(context: Context) : String {
         return "${getCachePath(context)}yt-dlp"
     }
