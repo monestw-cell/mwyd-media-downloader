@@ -345,6 +345,7 @@ class DownloadWorker(
                             }
                         }
                     }.onSuccess {
+                        QuickInfoJson.delete(quickInfoJson)
                         resultRepo.updateDownloadItem(downloadItem)?.apply {
                             dao.updateWithoutUpsert(this)
                         }
@@ -587,7 +588,6 @@ class DownloadWorker(
                         WorkerEventBus.post(WorkerProgress(100, it.toString(), downloadItem.id, downloadItem.logID))
                     }
                 } finally {
-                    QuickInfoJson.delete(quickInfoJson)
                     runningYTDLInstances.remove(downloadItem.id)
                 }
             }
