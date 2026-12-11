@@ -31,6 +31,8 @@ object WarmYtdlp {
     private var server: Process? = null
     @Volatile private var readySignature: String? = null
     @Volatile private var readyEntry: String? = null
+    // what the running server was started for, so a second start while it loads doesn't restart it
+    private var serverKey: String? = null
     private var socketFile: File? = null
     private var scriptFile: File? = null
 
@@ -94,7 +96,8 @@ object WarmYtdlp {
         synchronized(lock) {
             val script = scriptFile ?: return
             val sock = socketFile ?: return
-            if (server != null && readyEntry == entry.absolutePath && readySignature == signature) return
+            val key = entry.absolutePath + "|" + signature
+            if (server != null && serverKey == key) return
             stopLocked()
             val pb = ProcessBuilder(
                 python.absolutePath, "-u", script.absolutePath, entry.absolutePath, sock.absolutePath, ffmpeg ?: ""
@@ -107,6 +110,7 @@ object WarmYtdlp {
                 return
             }
             server = process
+            serverKey = key
             Thread {
                 try {
                     BufferedReader(InputStreamReader(process.inputStream)).use { reader ->

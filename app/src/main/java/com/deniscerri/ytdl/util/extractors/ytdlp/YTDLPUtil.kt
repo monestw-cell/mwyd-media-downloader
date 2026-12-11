@@ -1402,7 +1402,7 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
 
                 val f = StringBuilder()
 
-                val preferredCodec = sharedPreferences.getString("video_codec", "")
+                val preferredCodec = sharedPreferences.getString("video_codec", "avc|h264")
                 val vCodecPrefIndex = context.getStringArray(R.array.video_codec_values).indexOf(preferredCodec)
                 var vCodecPref = context.getStringArray(R.array.video_codec_values_ytdlp)[vCodecPrefIndex]
 

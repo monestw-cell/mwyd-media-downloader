@@ -17,7 +17,7 @@ class FormatUtil(private var context: Context) {
     private val videoQualityPreference : String = sharedPreferences.getString("video_quality", "best").toString()
     private val audioLanguagePreference : String = sharedPreferences.getString("audio_language", "").toString()
     private val audioCodecPreference : String =  sharedPreferences.getString("audio_codec", "").toString()
-    private val videoCodecPreference : String =  sharedPreferences.getString("video_codec", "").toString()
+    private val videoCodecPreference : String =  sharedPreferences.getString("video_codec", "avc|h264").toString()
     private val audioContainerPreference : String = sharedPreferences.getString("audio_format", "").toString()
     private val videoContainerPreference : String = sharedPreferences.getString("video_format", "").toString()
     private val videoResolutionOrder = context.getStringArray(R.array.video_formats_values)
@@ -291,7 +291,7 @@ class FormatUtil(private var context: Context) {
                 audioCodecs[audioCodecsValues.indexOf(this)]
             }else this
         }
-        val videoCodecPreference = sharedPreferences.getString("video_codec", "")!!.run {
+        val videoCodecPreference = sharedPreferences.getString("video_codec", "avc|h264")!!.run {
             if (this.isEmpty()){
                 resources.getString(R.string.defaultValue)
             }else{

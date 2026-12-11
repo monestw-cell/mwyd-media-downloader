@@ -272,7 +272,8 @@ object RuntimeManager {
             }
         }.apply {
             name = "ytdlp-unpack"
-            priority = Thread.MIN_PRIORITY
+            // unpacking is quick and the first download waits for it, so it runs at normal priority
+            priority = Thread.NORM_PRIORITY
             isDaemon = true
             start()
         }
@@ -317,6 +318,8 @@ object RuntimeManager {
 
         // compile everything once, so even the first download after an update starts fast
         if (!File(target, COMPILED_MARKER).exists() && ::pythonLocation.isInitialized) {
+            // compiling is background work: run it (and the python it starts) at the lowest priority
+            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_LOWEST) }
             val pb = ProcessBuilder(
                 pythonLocation.executable.absolutePath, "-m", "compileall", "-q", "-j", "1", target.absolutePath
             ).redirectErrorStream(true)
@@ -339,6 +342,24 @@ object RuntimeManager {
             ffmpeg = if (isFfmpegAvailable) ffmpegLocation.executable.absolutePath else null,
             env = ::applyPythonEnvironment
         )
+    }
+
+    /**
+     * Gets yt-dlp ready in the background as early as possible: when the app opens, a link is shared
+     * or the quality sheet opens. Returns at once; safe to call often.
+     */
+    fun warmUp(context: Context) {
+        val appContext = context.applicationContext
+        Thread {
+            runCatching {
+                init(appContext)
+                ensureWarm()
+            }
+        }.apply {
+            name = "ytdlp-warmup"
+            isDaemon = true
+            start()
+        }
     }
 
     /** Makes sure the warm yt-dlp is running for the current yt-dlp, without waiting for it. */

@@ -265,7 +265,7 @@
 
 
         <ListPreference
-            android:defaultValue=""
+            android:defaultValue="avc|h264"
             android:entries="@array/video_codec"
             android:entryValues="@array/video_codec_values"
             android:icon="@drawable/ic_code"

@@ -376,6 +376,7 @@ class MainActivity : BaseActivity() {
 
     override fun onResume() {
         super.onResume()
+        com.deniscerri.ytdl.core.RuntimeManager.warmUp(this)
         //incognito header
         val incognitoHeader = findViewById<TextView>(R.id.incognito_header)
         if (preferences.getBoolean("incognito", false)){
