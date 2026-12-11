@@ -354,6 +354,9 @@ object RuntimeManager {
     const val LAUNCH_UNPACKED = "unpacked"
     const val LAUNCH_ZIP = "zip"
 
+    /** How long a download waits for the always-ready yt-dlp before starting its own python. */
+    private const val WARM_WAIT_MS = 20_000L
+
     /** Old unpacked versions are only removed at start-up, when no yt-dlp process can be using them. */
     private fun cleanOldUnpackedYtdlp(ytdlpDir: File, binary: File) {
         val keep = UNPACKED_PREFIX + ytdlpSignature(binary)
@@ -452,7 +455,7 @@ object RuntimeManager {
         processId: String? = null,
         redirectErrorStream: Boolean = false,
         usingCacheDir: Boolean = false,
-        onLaunch: ((String) -> Unit)? = null,
+        onLaunch: ((String, Long) -> Unit)? = null,
         callback: ((Float, Long, String) -> Unit)? = null
     ) : ExecuteResponse {
         assertInit()
@@ -493,6 +496,26 @@ object RuntimeManager {
         val args = request.buildCommand()
         // self-updates must rewrite the zip app itself, never the unpacked copy
         val selfUpdate = args.any { it == "-U" || it == "--update" || it == "--update-to" }
+
+        var waitedMs = 0L
+        val warm = if (selfUpdate) null else {
+            val signature = ytdlpSignature(ytdlpPath!!)
+            if (!WarmYtdlp.isReadyFor(signature)) {
+                runCatching { ensureWarm() }
+                // The always-ready yt-dlp is on its way (the app was just opened or updated). A second
+                // python started next to it takes about as long and slows both down, so wait for it.
+                val waitStart = System.currentTimeMillis()
+                val deadline = waitStart + WARM_WAIT_MS
+                while (!WarmYtdlp.isReadyFor(signature) && (WarmYtdlp.isStarting() || preparingUnpacked)) {
+                    val left = deadline - System.currentTimeMillis()
+                    if (left <= 0) break
+                    WarmYtdlp.awaitReady(signature, minOf(250L, left))
+                }
+                waitedMs = System.currentTimeMillis() - waitStart
+            }
+            if (WarmYtdlp.isReadyFor(signature)) WarmYtdlp.launch(args, redirectErrorStream) else null
+        }
+
         val entryPoint = if (selfUpdate) ytdlpPath!! else ytdlpEntryPoint()
         val fullCommand = mutableListOf<String>(pythonLocation.executable.absolutePath, entryPoint.absolutePath) + args
 
@@ -502,13 +525,8 @@ object RuntimeManager {
         val outBuffer = StringBuffer()
         val errBuffer = StringBuffer()
 
-        val warm = if (selfUpdate) null else {
-            if (WarmYtdlp.isReadyFor(ytdlpSignature(ytdlpPath!!))) WarmYtdlp.launch(args, redirectErrorStream) else null
-        }
-        if (warm == null && !selfUpdate) runCatching { ensureWarm() }
-
         val process = try {
-            (warm ?: processBuilder.start()).also {
+            (warm ?: WarmYtdlp.startAtNormalPriority(processBuilder)).also {
                 if (processId != null) idProcessMap[processId] = it
             }
         } catch (e: IOException) {
@@ -520,7 +538,8 @@ object RuntimeManager {
                     warm != null -> LAUNCH_WARM
                     entryPoint.isDirectory -> LAUNCH_UNPACKED
                     else -> LAUNCH_ZIP
-                }
+                },
+                waitedMs
             )
         }
 

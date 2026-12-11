@@ -27,7 +27,7 @@ object WarmYtdlp {
     private const val TAG = "WarmYtdlp"
     private const val SCRIPT = "mwyd_warm.py"
 
-    private val lock = Any()
+    private val lock = Object()
     private var server: Process? = null
     @Volatile private var readySignature: String? = null
     @Volatile private var readyEntry: String? = null
@@ -51,6 +51,38 @@ object WarmYtdlp {
     fun isReadyFor(signature: String): Boolean =
         readySignature == signature && server != null && socketFile?.exists() == true
 
+    /** The server was started and is still loading yt-dlp. */
+    fun isStarting(): Boolean = server != null && readySignature == null
+
+    /** Waits up to [timeoutMs] for the server to say READY for this yt-dlp. */
+    fun awaitReady(signature: String, timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        synchronized(lock) {
+            while (!isReadyFor(signature) && server != null) {
+                val left = deadline - System.currentTimeMillis()
+                if (left <= 0) break
+                lock.wait(left)
+            }
+        }
+        return isReadyFor(signature)
+    }
+
+    /**
+     * Starts a process at normal priority. Linux hands the priority of the thread that starts a process
+     * on to it, and the app starts python from low-priority background threads; yt-dlp would then run
+     * slowly behind everything else on the phone.
+     */
+    fun startAtNormalPriority(pb: ProcessBuilder): Process {
+        val tid = android.os.Process.myTid()
+        val before = runCatching { android.os.Process.getThreadPriority(tid) }.getOrNull()
+        runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT) }
+        try {
+            return pb.start()
+        } finally {
+            if (before != null) runCatching { android.os.Process.setThreadPriority(before) }
+        }
+    }
+
     /** Where the running server loaded yt-dlp from (the unpacked folder or the zip). */
     fun loadedFrom(): String? = readyEntry
 
@@ -69,7 +101,7 @@ object WarmYtdlp {
             ).redirectErrorStream(true)
             env(pb)
             val process = try {
-                pb.start()
+                startAtNormalPriority(pb)
             } catch (e: Exception) {
                 Log.w(TAG, "could not start warm yt-dlp", e)
                 return
@@ -86,6 +118,7 @@ object WarmYtdlp {
                                         readySignature = signature
                                         readyEntry = entry.absolutePath
                                     }
+                                    lock.notifyAll()
                                 }
                                 Log.i(TAG, "warm yt-dlp ready from ${entry.name}")
                             } else {
@@ -101,6 +134,7 @@ object WarmYtdlp {
                             readySignature = null
                             readyEntry = null
                         }
+                        lock.notifyAll()
                     }
                 }
             }.apply {
@@ -118,6 +152,7 @@ object WarmYtdlp {
         server = null
         readySignature = null
         readyEntry = null
+        lock.notifyAll()
     }
 
     /**

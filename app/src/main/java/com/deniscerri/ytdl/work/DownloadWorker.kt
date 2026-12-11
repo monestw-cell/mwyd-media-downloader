@@ -350,14 +350,19 @@ class DownloadWorker(
                             processId = downloadItem.id.toString(),
                             redirectErrorStream = true,
                             usingCacheDir = true,
-                            onLaunch = { mode ->
+                            onLaunch = { mode, waitedMs ->
+                                if (waitedMs >= 100) {
+                                    noteStep(resources.getString(R.string.log_launch_waited, String.format(Locale.US, "%.1fs", waitedMs / 1000.0)))
+                                }
                                 noteStep(resources.getString(when (mode) {
                                     RuntimeManager.LAUNCH_WARM -> R.string.log_launch_warm
                                     RuntimeManager.LAUNCH_UNPACKED -> R.string.log_launch_unpacked
                                     else -> R.string.log_launch_zip
                                 }))
                             }
-                        ){ rawProgress, _, line ->
+                        ){ rawProgress, _, rawLine ->
+                            // "2: [download] ..." when video and audio come down at the same time
+                            val line = CombinedProgress.splitPart(rawLine).second
                             if (firstOutput.compareAndSet(false, true)) {
                                 noteStep(resources.getString(R.string.log_step_first_output, elapsed()))
                             }
@@ -367,7 +372,7 @@ class DownloadWorker(
                             }
 
                             // video and audio count as one download from 0 to 100%
-                            val (progress, shownLine) = combinedProgress.feed(rawProgress, line)
+                            val (progress, shownLine) = combinedProgress.feed(rawProgress, rawLine)
                             WorkerEventBus.post(WorkerProgress(progress.toInt(), shownLine, downloadItem.id, downloadItem.logID))
                             val title: String = downloadItem.title.ifEmpty { downloadItem.url }
                             notificationUtil.updateDownloadNotification(

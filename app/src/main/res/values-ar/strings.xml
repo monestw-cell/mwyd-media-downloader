@@ -584,6 +584,7 @@
     <string name="log_launch_warm">yt-dlp كان محمّل وجاهز بالخلفية، فبدأ فوراً</string>
     <string name="log_launch_unpacked">yt-dlp اشتغل من جديد من النسخة المفكوكة (النسخة الجاهزة بالخلفية لسا ما كانت شغّالة)</string>
     <string name="log_launch_zip">yt-dlp اشتغل من جديد من الملف المضغوط (النسخ الأسرع لسا عم تتجهّز)</string>
+    <string name="log_launch_waited">التنزيل استنّى %1$s لحتى يجهز yt-dlp بالخلفية</string>
     <string name="log_step_first_output">أول رد من yt-dlp بعد %1$s</string>
     <string name="log_step_transfer_started">بدأ نقل الملف بعد %1$s</string>
     <string name="log_step_finished">انتهى خلال %1$s</string>
