@@ -349,7 +349,14 @@ class DownloadWorker(
                             request = request!!,
                             processId = downloadItem.id.toString(),
                             redirectErrorStream = true,
-                            usingCacheDir = true
+                            usingCacheDir = true,
+                            onLaunch = { mode ->
+                                noteStep(resources.getString(when (mode) {
+                                    RuntimeManager.LAUNCH_WARM -> R.string.log_launch_warm
+                                    RuntimeManager.LAUNCH_UNPACKED -> R.string.log_launch_unpacked
+                                    else -> R.string.log_launch_zip
+                                }))
+                            }
                         ){ rawProgress, _, line ->
                             if (firstOutput.compareAndSet(false, true)) {
                                 noteStep(resources.getString(R.string.log_step_first_output, elapsed()))

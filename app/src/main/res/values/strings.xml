@@ -587,6 +587,9 @@
     <string name="log_step_info_ready">Video info ready after %1$s</string>
     <string name="log_step_full_extraction">No saved video info, yt-dlp reads it now</string>
     <string name="log_step_running">Starting yt-dlp</string>
+    <string name="log_launch_warm">yt-dlp was already loaded and waiting, so it started at once</string>
+    <string name="log_launch_unpacked">yt-dlp started fresh from the unpacked copy (the always-ready copy was not up yet)</string>
+    <string name="log_launch_zip">yt-dlp started fresh from the zip (the faster copies were still being prepared)</string>
     <string name="log_step_first_output">yt-dlp answered after %1$s</string>
     <string name="log_step_transfer_started">Transfer started after %1$s</string>
     <string name="log_step_finished">Finished in %1$s</string>

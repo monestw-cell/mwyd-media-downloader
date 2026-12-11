@@ -125,6 +125,7 @@ object RuntimeManager {
             val ytdlpDir = File(baseDir, ytdlpDirName)
             ytdlpPath = File(ytdlpDir, ytdlpBin)
             initYTDLP(appContext, ytdlpDir)
+            WarmYtdlp.prepare(appContext, baseDir)
 
             val locations = listOf(
                 pythonLocation,
@@ -265,6 +266,7 @@ object RuntimeManager {
                 prepareUnpackedYtdlp()
             } catch (e: Throwable) {
                 android.util.Log.w("RuntimeManager", "Could not unpack yt-dlp, using the zip app", e)
+                ytdlpPath?.let { startWarm(it) }
             } finally {
                 preparingUnpacked = false
             }
@@ -310,6 +312,8 @@ object RuntimeManager {
             if (!tmp.renameTo(target)) throw IOException("could not move unpacked yt-dlp into place")
         }
         unpackedYtdlpDir = target
+        // keep a python with yt-dlp loaded from here on, so downloads don't pay for start-up
+        startWarm(target)
 
         // compile everything once, so even the first download after an update starts fast
         if (!File(target, COMPILED_MARKER).exists() && ::pythonLocation.isInitialized) {
@@ -324,6 +328,31 @@ object RuntimeManager {
             }
         }
     }
+
+    private fun startWarm(entry: File) {
+        val binary = ytdlpPath ?: return
+        if (!::pythonLocation.isInitialized) return
+        WarmYtdlp.start(
+            python = pythonLocation.executable,
+            entry = entry,
+            signature = ytdlpSignature(binary),
+            ffmpeg = if (isFfmpegAvailable) ffmpegLocation.executable.absolutePath else null,
+            env = ::applyPythonEnvironment
+        )
+    }
+
+    /** Makes sure the warm yt-dlp is running for the current yt-dlp, without waiting for it. */
+    private fun ensureWarm() {
+        val binary = ytdlpPath ?: return
+        if (WarmYtdlp.isReadyFor(ytdlpSignature(binary))) return
+        val entry = ytdlpEntryPoint()
+        if (entry != binary) startWarm(entry)
+    }
+
+    /** How a run was started, as passed to onLaunch. */
+    const val LAUNCH_WARM = "warm"
+    const val LAUNCH_UNPACKED = "unpacked"
+    const val LAUNCH_ZIP = "zip"
 
     /** Old unpacked versions are only removed at start-up, when no yt-dlp process can be using them. */
     private fun cleanOldUnpackedYtdlp(ytdlpDir: File, binary: File) {
@@ -423,6 +452,7 @@ object RuntimeManager {
         processId: String? = null,
         redirectErrorStream: Boolean = false,
         usingCacheDir: Boolean = false,
+        onLaunch: ((String) -> Unit)? = null,
         callback: ((Float, Long, String) -> Unit)? = null
     ) : ExecuteResponse {
         assertInit()
@@ -472,12 +502,26 @@ object RuntimeManager {
         val outBuffer = StringBuffer()
         val errBuffer = StringBuffer()
 
+        val warm = if (selfUpdate) null else {
+            if (WarmYtdlp.isReadyFor(ytdlpSignature(ytdlpPath!!))) WarmYtdlp.launch(args, redirectErrorStream) else null
+        }
+        if (warm == null && !selfUpdate) runCatching { ensureWarm() }
+
         val process = try {
-            processBuilder.start().also {
+            (warm ?: processBuilder.start()).also {
                 if (processId != null) idProcessMap[processId] = it
             }
         } catch (e: IOException) {
             throw ExecuteException(e)
+        }
+        runCatching {
+            onLaunch?.invoke(
+                when {
+                    warm != null -> LAUNCH_WARM
+                    entryPoint.isDirectory -> LAUNCH_UNPACKED
+                    else -> LAUNCH_ZIP
+                }
+            )
         }
 
         return try {
