@@ -28,6 +28,15 @@ jobs:
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
 
+    # No release key is set up yet, so the release is signed with a debug key made on this
+    # runner (the same kind of key the earlier debug builds used).
+    - name: Create debug signing key
+      run: |
+        KS="$HOME/.config/.android/debug.keystore"
+        mkdir -p "$(dirname "$KS")"
+        [ -f "$KS" ] || keytool -genkeypair -v -keystore "$KS" -storepass android -alias androiddebugkey \
+          -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+
     - name: Build Release APK
       run: ./gradlew assembleGithubRelease --no-daemon
 
