@@ -18,7 +18,7 @@ import com.deniscerri.ytdl.R
 import com.deniscerri.ytdl.database.enums.DownloadType
 import com.deniscerri.ytdl.database.models.DownloadItem
 import com.deniscerri.ytdl.database.repository.DownloadRepository
-import com.deniscerri.ytdl.util.Extensions.loadBlurryThumbnail
+import com.deniscerri.ytdl.util.Extensions.loadThumbnail
 import com.deniscerri.ytdl.util.FileUtil
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
@@ -62,11 +62,14 @@ class ActiveDownloadAdapter(onItemClickListener: OnItemClickListener, activity: 
 
         // THUMBNAIL ----------------------------------
         val hideThumb = sharedPreferences.getStringSet("hide_thumbnails", emptySet())!!.contains("queue")
-        uiHandler.post { thumbnail.loadBlurryThumbnail(activity, hideThumb, item.thumb) }
+        uiHandler.post { thumbnail.loadThumbnail(hideThumb, item.thumb) }
 
         // PROGRESS BAR ----------------------------------------------------
         val progressBar = card.findViewById<LinearProgressIndicator>(R.id.progress)
         progressBar.tag = "${item.id}##progress"
+        val percentText = card.findViewById<TextView?>(R.id.progress_percent)
+        percentText?.tag = "${item.id}##percent"
+        percentText?.text = if (progressBar.progress > 0) "${progressBar.progress}%" else ""
 
         // TITLE  ----------------------------------
         val itemTitle = card.findViewById<TextView>(R.id.title)
