@@ -72,7 +72,7 @@
         </Preference>
 
         <Preference
-            app:icon="@drawable/ic_launcher_foreground"
+            app:icon="@drawable/ic_mwyd_logo"
             app:key="about_app"
             app:title="MWYD"
             app:summary="ما وراء اليوتيوب للتحميل" />

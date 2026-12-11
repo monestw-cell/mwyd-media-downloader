@@ -113,22 +113,11 @@
                     android:layout_marginTop="8dp"
                     android:layout_marginBottom="20dp">
 
-                    <com.google.android.material.card.MaterialCardView
+                    <ImageView
                         android:layout_width="52dp"
                         android:layout_height="52dp"
-                        app:cardCornerRadius="16dp"
-                        app:cardElevation="0dp"
-                        app:strokeWidth="0dp"
-                        app:cardBackgroundColor="?attr/colorPrimary">
-
-                        <ImageView
-                            android:layout_width="28dp"
-                            android:layout_height="28dp"
-                            android:layout_gravity="center"
-                            android:src="@drawable/ic_video"
-                            app:tint="@color/white"
-                            android:contentDescription="@null" />
-                    </com.google.android.material.card.MaterialCardView>
+                        android:src="@drawable/ic_mwyd_logo"
+                        android:contentDescription="@null" />
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -142,10 +131,10 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="MWYD"
-                            android:textSize="24sp"
-                            android:textStyle="bold"
-                            android:textColor="?attr/colorPrimary"
-                            android:letterSpacing="0.05" />
+                            android:textSize="26sp"
+                            android:fontFamily="sans-serif-black"
+                            android:textColor="?attr/colorOnSurface"
+                            android:letterSpacing="0.04" />
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -166,9 +155,9 @@
                     android:focusable="true"
                     app:cardCornerRadius="30dp"
                     app:cardElevation="0dp"
-                    app:strokeWidth="1.5dp"
-                    app:strokeColor="?attr/colorPrimary"
-                    app:cardBackgroundColor="?attr/colorSurfaceVariant">
+                    app:strokeWidth="1dp"
+                    app:strokeColor="?attr/colorOutlineVariant"
+                    app:cardBackgroundColor="?attr/colorSurfaceContainerHigh">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -207,7 +196,7 @@
                                 android:layout_height="20dp"
                                 android:layout_gravity="center"
                                 android:src="@drawable/ic_search"
-                                app:tint="@color/white"
+                                app:tint="?attr/colorOnPrimary"
                                 android:contentDescription="@null" />
                         </com.google.android.material.card.MaterialCardView>
 
@@ -244,7 +233,7 @@
                         app:cardElevation="0dp"
                         app:strokeWidth="1dp"
                         app:strokeColor="?attr/colorOutlineVariant"
-                        app:cardBackgroundColor="?attr/colorSurfaceVariant">
+                        app:cardBackgroundColor="?attr/colorSurfaceContainerLow">
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -256,16 +245,16 @@
                             <com.google.android.material.card.MaterialCardView
                                 android:layout_width="38dp"
                                 android:layout_height="38dp"
-                                app:cardCornerRadius="12dp"
+                                app:cardCornerRadius="19dp"
                                 app:cardElevation="0dp"
-                                app:cardBackgroundColor="#2A2415">
+                                app:cardBackgroundColor="?attr/colorSurfaceContainerHighest">
 
                                 <ImageView
                                     android:layout_width="22dp"
                                     android:layout_height="22dp"
                                     android:layout_gravity="center"
                                     android:src="@drawable/ic_settings"
-                                    app:tint="#FBBF24"
+                                    app:tint="?attr/colorOnSurfaceVariant"
                                     android:contentDescription="@null" />
                             </com.google.android.material.card.MaterialCardView>
 
@@ -301,7 +290,7 @@
                         app:cardElevation="0dp"
                         app:strokeWidth="1dp"
                         app:strokeColor="?attr/colorOutlineVariant"
-                        app:cardBackgroundColor="?attr/colorSurfaceVariant">
+                        app:cardBackgroundColor="?attr/colorSurfaceContainerLow">
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -313,16 +302,16 @@
                             <com.google.android.material.card.MaterialCardView
                                 android:layout_width="38dp"
                                 android:layout_height="38dp"
-                                app:cardCornerRadius="12dp"
+                                app:cardCornerRadius="19dp"
                                 app:cardElevation="0dp"
-                                app:cardBackgroundColor="#132E2E">
+                                app:cardBackgroundColor="?attr/colorPrimaryContainer">
 
                                 <ImageView
                                     android:layout_width="22dp"
                                     android:layout_height="22dp"
                                     android:layout_gravity="center"
                                     android:src="@drawable/ic_video"
-                                    app:tint="#2DD4BF"
+                                    app:tint="?attr/colorOnPrimaryContainer"
                                     android:contentDescription="@null" />
                             </com.google.android.material.card.MaterialCardView>
 
@@ -358,7 +347,7 @@
                         app:cardElevation="0dp"
                         app:strokeWidth="1dp"
                         app:strokeColor="?attr/colorOutlineVariant"
-                        app:cardBackgroundColor="?attr/colorSurfaceVariant">
+                        app:cardBackgroundColor="?attr/colorSurfaceContainerLow">
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -370,16 +359,16 @@
                             <com.google.android.material.card.MaterialCardView
                                 android:layout_width="38dp"
                                 android:layout_height="38dp"
-                                app:cardCornerRadius="12dp"
+                                app:cardCornerRadius="19dp"
                                 app:cardElevation="0dp"
-                                app:cardBackgroundColor="#261938">
+                                app:cardBackgroundColor="?attr/colorSecondaryContainer">
 
                                 <ImageView
                                     android:layout_width="22dp"
                                     android:layout_height="22dp"
                                     android:layout_gravity="center"
                                     android:src="@drawable/ic_music"
-                                    app:tint="#C084FC"
+                                    app:tint="?attr/colorOnSecondaryContainer"
                                     android:contentDescription="@null" />
                             </com.google.android.material.card.MaterialCardView>
 
@@ -415,7 +404,7 @@
                         app:cardElevation="0dp"
                         app:strokeWidth="1dp"
                         app:strokeColor="?attr/colorOutlineVariant"
-                        app:cardBackgroundColor="?attr/colorSurfaceVariant">
+                        app:cardBackgroundColor="?attr/colorSurfaceContainerLow">
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -427,16 +416,16 @@
                             <com.google.android.material.card.MaterialCardView
                                 android:layout_width="38dp"
                                 android:layout_height="38dp"
-                                app:cardCornerRadius="12dp"
+                                app:cardCornerRadius="19dp"
                                 app:cardElevation="0dp"
-                                app:cardBackgroundColor="#0C2D48">
+                                app:cardBackgroundColor="?attr/colorTertiaryContainer">
 
                                 <ImageView
                                     android:layout_width="22dp"
                                     android:layout_height="22dp"
                                     android:layout_gravity="center"
                                     android:src="@drawable/ic_down"
-                                    app:tint="#38BDF8"
+                                    app:tint="?attr/colorOnTertiaryContainer"
                                     android:contentDescription="@null" />
                             </com.google.android.material.card.MaterialCardView>
 
@@ -508,7 +497,7 @@
                     app:cardElevation="0dp"
                     app:strokeWidth="1dp"
                     app:strokeColor="?attr/colorOutlineVariant"
-                    app:cardBackgroundColor="?attr/colorSurfaceVariant">
+                    app:cardBackgroundColor="?attr/colorSurfaceContainerLow">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -545,7 +534,7 @@
                     app:cardElevation="0dp"
                     app:strokeWidth="1dp"
                     app:strokeColor="?attr/colorOutlineVariant"
-                    app:cardBackgroundColor="?attr/colorSurfaceVariant">
+                    app:cardBackgroundColor="?attr/colorSurfaceContainerLow">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -559,14 +548,14 @@
                             android:layout_height="48dp"
                             app:cardCornerRadius="16dp"
                             app:cardElevation="0dp"
-                            app:cardBackgroundColor="#451A03">
+                            app:cardBackgroundColor="?attr/colorSecondaryContainer">
 
                             <ImageView
                                 android:layout_width="26dp"
                                 android:layout_height="26dp"
                                 android:layout_gravity="center"
                                 android:src="@drawable/baseline_stars_24"
-                                app:tint="#FBBF24"
+                                app:tint="?attr/colorSecondary"
                                 android:contentDescription="@null" />
                         </com.google.android.material.card.MaterialCardView>
 

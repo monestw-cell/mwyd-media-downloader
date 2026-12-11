@@ -43,7 +43,7 @@
                     android:layout_height="wrap_content"
                     android:text="@string/tools_section_library"
                     style="@style/TextAppearance.MWYD.SectionTitle"
-                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textColor="?attr/colorPrimary"
                     android:paddingHorizontal="12dp"
                     android:paddingTop="8dp"
                     android:paddingBottom="4dp" />
@@ -116,7 +116,7 @@
                     android:layout_height="wrap_content"
                     android:text="@string/tools_section_downloads"
                     style="@style/TextAppearance.MWYD.SectionTitle"
-                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textColor="?attr/colorPrimary"
                     android:paddingHorizontal="12dp"
                     android:paddingTop="8dp"
                     android:paddingBottom="4dp" />
@@ -173,7 +173,7 @@
                     android:layout_height="wrap_content"
                     android:text="@string/tools_section_account"
                     style="@style/TextAppearance.MWYD.SectionTitle"
-                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textColor="?attr/colorPrimary"
                     android:paddingHorizontal="12dp"
                     android:paddingTop="8dp"
                     android:paddingBottom="4dp" />
@@ -230,7 +230,7 @@
                     android:layout_height="wrap_content"
                     android:text="@string/tools_section_system"
                     style="@style/TextAppearance.MWYD.SectionTitle"
-                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textColor="?attr/colorPrimary"
                     android:paddingHorizontal="12dp"
                     android:paddingTop="8dp"
                     android:paddingBottom="4dp" />

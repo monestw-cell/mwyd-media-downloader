@@ -554,4 +554,23 @@
     <string name="download_starting">جارٍ بدء التنزيل…</string>
     <string name="download_progress_of">%1$s من %2$s</string>
     <string name="download_time_left">متبقي %1$s</string>
+    <string name="quick_choose_quality">اختر الجودة</string>
+    <string name="quick_section_video">فيديو</string>
+    <string name="quick_section_audio">صوت فقط</string>
+    <string name="quick_more_formats">صيغ أكثر</string>
+    <string name="quick_fewer_formats">صيغ أقل</string>
+    <string name="quick_all">الكل</string>
+    <string name="quick_cut">قص</string>
+    <string name="quick_cut_selected">قص (%1$d)</string>
+    <string name="quick_subtitles">ترجمة</string>
+    <string name="quick_subtitles_selected">ترجمة (%1$s)</string>
+    <string name="quick_audio_track">مسار الصوت</string>
+    <string name="quick_audio_track_selected">الصوت: %1$s</string>
+    <string name="quick_start_download">تنزيل</string>
+    <string name="quick_download_with">تنزيل · %1$s</string>
+    <string name="quick_size_unknown">الحجم غير معروف</string>
+    <string name="tools_section_library">الأدوات</string>
+    <string name="tools_section_downloads">التنزيلات</string>
+    <string name="tools_section_account">الحساب والمصادر</string>
+    <string name="tools_section_system">النظام</string>
 </resources>

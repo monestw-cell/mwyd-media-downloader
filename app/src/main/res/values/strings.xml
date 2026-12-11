@@ -37,10 +37,10 @@
     <string name="search_command_hint">Search from commands</string>
     <string name="no_results">No results</string>
     <string name="more">More</string>
-    <string name="tools_section_library">LIBRARY</string>
-    <string name="tools_section_downloads">DOWNLOADS</string>
-    <string name="tools_section_account">ACCOUNT</string>
-    <string name="tools_section_system">SYSTEM</string>
+    <string name="tools_section_library">Library</string>
+    <string name="tools_section_downloads">Downloads</string>
+    <string name="tools_section_account">Account</string>
+    <string name="tools_section_system">System</string>
     <string name="update_app">Check for updates</string>
     <string name="version">Version</string>
     <string name="command_directory">Custom command folder</string>
@@ -564,4 +564,19 @@
     <string name="download_starting">Starting download…</string>
     <string name="download_progress_of">%1$s of %2$s</string>
     <string name="download_time_left">%1$s left</string>
+    <string name="quick_choose_quality">Choose quality</string>
+    <string name="quick_section_video">Video</string>
+    <string name="quick_section_audio">Audio only</string>
+    <string name="quick_more_formats">More formats</string>
+    <string name="quick_fewer_formats">Fewer formats</string>
+    <string name="quick_all">All</string>
+    <string name="quick_cut">Trim</string>
+    <string name="quick_cut_selected">Trim (%1$d)</string>
+    <string name="quick_subtitles">Subtitles</string>
+    <string name="quick_subtitles_selected">Subtitles (%1$s)</string>
+    <string name="quick_audio_track">Audio track</string>
+    <string name="quick_audio_track_selected">Audio: %1$s</string>
+    <string name="quick_start_download">Download</string>
+    <string name="quick_download_with">Download · %1$s</string>
+    <string name="quick_size_unknown">Size unknown</string>
 </resources>

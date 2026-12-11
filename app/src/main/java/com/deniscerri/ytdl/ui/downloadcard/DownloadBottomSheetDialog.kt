@@ -50,12 +50,14 @@ import com.deniscerri.ytdl.receiver.ShareActivity
 import com.deniscerri.ytdl.ui.BaseActivity
 import com.deniscerri.ytdl.ui.more.cookies.WebViewActivity
 import com.deniscerri.ytdl.util.Extensions.getIDFromYoutubeURL
+import com.deniscerri.ytdl.util.Extensions.loadThumbnail
 import com.deniscerri.ytdl.util.InfoPrefetcher
 import com.deniscerri.ytdl.util.UiUtil
 import com.facebook.shimmer.ShimmerFrameLayout
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.elevation.SurfaceColors
 import com.google.android.material.progressindicator.LinearProgressIndicator
@@ -1148,9 +1150,9 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
                 val opt = selectedQuickOption
                 if (opt != null) {
                     val sizeStr = if (opt.estimatedBytes > 0) " • ${formatBytes(opt.estimatedBytes)}" else ""
-                    btn.text = "تنزيل (${opt.label}$sizeStr)"
+                    btn.text = getString(R.string.quick_download_with, "${opt.label}$sizeStr")
                 } else {
-                    btn.text = "بدء التنزيل"
+                    btn.text = getString(R.string.quick_start_download)
                 }
             }
         }
@@ -1170,7 +1172,7 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
 
             iconView.setImageResource(R.drawable.ic_music)
             labelText.text = opt.label
-            sizeText.text = if (opt.estimatedBytes > 0) formatBytes(opt.estimatedBytes) else "--"
+            sizeText.text = if (opt.estimatedBytes > 0) formatBytes(opt.estimatedBytes) else getString(R.string.quick_size_unknown)
 
             val isCurrentSelected = selectedQuickIsAudio && selectedQuickOption?.formatId == opt.formatId
             radio.isChecked = isCurrentSelected
@@ -1206,7 +1208,7 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
 
             iconView.setImageResource(R.drawable.ic_video)
             labelText.text = opt.label
-            sizeText.text = if (opt.estimatedBytes > 0) formatBytes(opt.estimatedBytes) else "--"
+            sizeText.text = if (opt.estimatedBytes > 0) formatBytes(opt.estimatedBytes) else getString(R.string.quick_size_unknown)
 
             val isCurrentSelected = !selectedQuickIsAudio && (
                 selectedQuickOption?.formatId == opt.formatId ||
@@ -1239,12 +1241,25 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
     }
 
     private fun updateCardHighlight(card: com.google.android.material.card.MaterialCardView, isSelected: Boolean) {
+        // Colours come from the active theme so the sheet looks right in light and dark mode.
         if (isSelected) {
-            card.strokeColor = ContextCompat.getColor(requireContext(), R.color.mwyd_theme_dark_primary)
-            card.setCardBackgroundColor(ContextCompat.getColor(requireContext(), R.color.mwyd_theme_dark_surfaceVariant))
+            card.strokeColor = MaterialColors.getColor(card, com.google.android.material.R.attr.colorPrimary)
+            card.setCardBackgroundColor(MaterialColors.getColor(card, com.google.android.material.R.attr.colorPrimaryContainer).let {
+                androidx.core.graphics.ColorUtils.setAlphaComponent(it, 0x66)
+            })
         } else {
             card.strokeColor = android.graphics.Color.TRANSPARENT
-            card.setCardBackgroundColor(android.graphics.Color.TRANSPARENT)
+            card.setCardBackgroundColor(MaterialColors.getColor(card, com.google.android.material.R.attr.colorSurfaceContainerHigh))
+        }
+    }
+
+    private fun setQuickChipActive(chip: com.google.android.material.card.MaterialCardView, active: Boolean) {
+        if (active) {
+            chip.setCardBackgroundColor(MaterialColors.getColor(chip, com.google.android.material.R.attr.colorSecondaryContainer))
+            chip.strokeColor = MaterialColors.getColor(chip, com.google.android.material.R.attr.colorSecondary)
+        } else {
+            chip.setCardBackgroundColor(MaterialColors.getColor(chip, com.google.android.material.R.attr.colorSurfaceContainerLow))
+            chip.strokeColor = MaterialColors.getColor(chip, com.google.android.material.R.attr.colorOutlineVariant)
         }
     }
 
@@ -1262,6 +1277,9 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
         val moreOptionsBtn = view.findViewById<View>(R.id.quick_more_options)
         val moreText = view.findViewById<TextView>(R.id.quick_more_text)
         val moreArrow = view.findViewById<ImageView>(R.id.quick_more_arrow)
+
+        val thumbView = view.findViewById<ImageView>(R.id.quick_thumb)
+        thumbView?.loadThumbnail(false, result.thumb)
 
         titleView.text = result.title.ifBlank { result.url }
         val parts = mutableListOf<String>()
@@ -1290,6 +1308,7 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
 
                 if (fresh != null) {
                     result = fresh
+                    if (fresh.thumb.isNotBlank()) thumbView?.loadThumbnail(false, fresh.thumb)
                     titleView.text = fresh.title.ifBlank { fresh.url }
                     val p = mutableListOf<String>()
                     if (fresh.author.isNotBlank()) p.add(fresh.author)
@@ -1371,11 +1390,11 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
                     override fun onChangeCut(list: List<String>) {
                         quickCuts = list
                         if (quickCuts.isNotEmpty()) {
-                            cutText?.text = "محدد (${quickCuts.size})"
-                            cutBtn.setCardBackgroundColor(ContextCompat.getColor(requireContext(), R.color.mwyd_theme_dark_primaryContainer))
+                            cutText?.text = getString(R.string.quick_cut_selected, quickCuts.size)
+                            setQuickChipActive(cutBtn, true)
                         } else {
-                            cutText?.text = "القص"
-                            cutBtn.setCardBackgroundColor(ContextCompat.getColor(requireContext(), R.color.mwyd_theme_dark_surfaceVariant))
+                            cutText?.text = getString(R.string.quick_cut)
+                            setQuickChipActive(cutBtn, false)
                         }
                     }
                 }
@@ -1397,8 +1416,8 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
                 }
                 quickSubsLanguages = targetLang
                 quickSubsEnabled = true
-                subsText?.text = "الترجمة ($targetLang)"
-                subsBtn.setCardBackgroundColor(ContextCompat.getColor(requireContext(), R.color.mwyd_theme_dark_primaryContainer))
+                subsText?.text = getString(R.string.quick_subtitles_selected, targetLang)
+                setQuickChipActive(subsBtn, true)
             }
         }
 
@@ -1416,8 +1435,8 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
                         val matched = audioFormats.find { it.lang == selectedLang }
                         quickSelectedAudioFormat = matched?.format_id
                         quickSelectedAudioLanguage = selectedLang
-                        dubbingText?.text = "صوت: $selectedLang"
-                        dubbingBtn.setCardBackgroundColor(ContextCompat.getColor(requireContext(), R.color.mwyd_theme_dark_primaryContainer))
+                        dubbingText?.text = getString(R.string.quick_audio_track_selected, selectedLang)
+                        setQuickChipActive(dubbingBtn, true)
                     }
                     .show()
             } else {
@@ -1454,10 +1473,10 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
         moreOptionsBtn.setOnClickListener {
             showAllQuickFormats = !showAllQuickFormats
             if (showAllQuickFormats) {
-                moreText?.text = "عرض خيارات أقل"
-                moreArrow?.rotation = 90f
+                moreText?.text = getString(R.string.quick_fewer_formats)
+                moreArrow?.rotation = 180f
             } else {
-                moreText?.text = "المزيد من التنسيقات"
+                moreText?.text = getString(R.string.quick_more_formats)
                 moreArrow?.rotation = 0f
             }
             refreshQuickRadioGroups(audioContainer, videoContainer, loadingBar, downloadBtn)

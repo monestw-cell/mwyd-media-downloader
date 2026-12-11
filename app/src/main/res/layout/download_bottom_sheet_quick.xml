@@ -1,102 +1,133 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Quick download sheet (redesign): video card, quality list, options, one clear Download button. -->
 <androidx.core.widget.NestedScrollView
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="?attr/colorSurface"
-    android:maxHeight="650dp">
+    android:background="?attr/colorSurfaceContainerLow"
+    android:maxHeight="680dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingHorizontal="16dp"
-        android:paddingTop="12dp"
-        android:paddingBottom="24dp">
+        android:paddingHorizontal="18dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="22dp">
 
-        <!-- Top Drag Handle -->
         <View
-            android:layout_width="40dp"
+            android:layout_width="36dp"
             android:layout_height="4dp"
             android:layout_gravity="center_horizontal"
-            android:layout_marginBottom="14dp"
+            android:layout_marginBottom="16dp"
             android:background="@drawable/rounded_corner"
-            android:backgroundTint="?attr/colorOutlineVariant" />
+            android:backgroundTint="?attr/colorOutline"
+            android:alpha="0.5" />
 
-        <!-- Title section -->
         <TextView
             android:id="@+id/quick_dialog_header"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="تنزيل الفيديو باسم"
-            android:textSize="19sp"
-            android:textStyle="bold"
-            android:gravity="center"
+            android:text="@string/quick_choose_quality"
+            android:textAlignment="viewStart"
+            android:textAppearance="?attr/textAppearanceTitleLarge"
             android:textColor="?attr/colorOnSurface" />
 
-        <TextView
-            android:id="@+id/quick_title"
+        <!-- Video card: thumbnail + title + channel/duration -->
+        <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textSize="14sp"
-            android:textStyle="bold"
-            android:textColor="?attr/colorOnSurface"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:layout_marginTop="8dp"
-            android:gravity="center" />
+            android:layout_marginTop="12dp"
+            app:cardCornerRadius="18dp"
+            app:cardElevation="0dp"
+            app:strokeWidth="0dp"
+            app:cardBackgroundColor="?attr/colorSurfaceContainerHighest">
 
-        <TextView
-            android:id="@+id/quick_subtitle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textSize="12sp"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            android:layout_marginTop="2dp"
-            android:maxLines="1"
-            android:gravity="center" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:padding="10dp">
 
-        <!-- Loading indicator -->
-        <ProgressBar
+                <com.google.android.material.imageview.ShapeableImageView
+                    android:id="@+id/quick_thumb"
+                    android:layout_width="112dp"
+                    android:layout_height="63dp"
+                    android:scaleType="centerCrop"
+                    android:background="?attr/colorSurfaceVariant"
+                    app:shapeAppearanceOverlay="@style/ShapeAppearance.MWYD.Thumb"
+                    android:contentDescription="@null" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="12dp"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/quick_title"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textAlignment="viewStart"
+                        android:textAppearance="?attr/textAppearanceTitleSmall"
+                        android:textColor="?attr/colorOnSurface"
+                        android:maxLines="2"
+                        android:ellipsize="end" />
+
+                    <TextView
+                        android:id="@+id/quick_subtitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:textAlignment="viewStart"
+                        android:textAppearance="?attr/textAppearanceBodySmall"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.progressindicator.LinearProgressIndicator
             android:id="@+id/quick_loading"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:layout_gravity="center"
-            android:layout_marginVertical="16dp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:indeterminate="true"
+            app:trackCornerRadius="4dp"
+            app:indicatorColor="?attr/colorPrimary"
             android:visibility="gone" />
 
-        <!-- Section 1: Music / Audio -->
-        <TextView
-            android:id="@+id/quick_section_audio"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:layout_marginBottom="6dp"
-            android:text="الموسيقى"
-            android:textSize="14sp"
-            android:textStyle="bold"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            android:gravity="end" />
-
         <LinearLayout
-            android:id="@+id/quick_audio_options_container"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical" />
-
-        <!-- Section 2: Video -->
-        <TextView
-            android:id="@+id/quick_section_video"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="18dp"
             android:layout_marginBottom="6dp"
-            android:text="فيديو"
-            android:textSize="14sp"
-            android:textStyle="bold"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            android:gravity="end" />
+            android:paddingHorizontal="4dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:src="@drawable/ic_video"
+                app:tint="?attr/colorPrimary"
+                android:contentDescription="@null" />
+
+            <TextView
+                android:id="@+id/quick_section_video"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:text="@string/quick_section_video"
+                android:textAlignment="viewStart"
+                android:textAppearance="?attr/textAppearanceLabelLarge"
+                android:textColor="?attr/colorPrimary" />
+        </LinearLayout>
 
         <LinearLayout
             android:id="@+id/quick_video_options_container"
@@ -104,20 +135,46 @@
             android:layout_height="wrap_content"
             android:orientation="vertical" />
 
-        <!-- Divider -->
-        <View
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginTop="16dp"
-            android:layout_marginBottom="8dp"
-            android:background="?attr/colorOutlineVariant"
-            android:alpha="0.4" />
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:layout_marginBottom="6dp"
+            android:paddingHorizontal="4dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
 
-        <!-- More formats row -->
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:src="@drawable/ic_music"
+                app:tint="?attr/colorPrimary"
+                android:contentDescription="@null" />
+
+            <TextView
+                android:id="@+id/quick_section_audio"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:text="@string/quick_section_audio"
+                android:textAlignment="viewStart"
+                android:textAppearance="?attr/textAppearanceLabelLarge"
+                android:textColor="?attr/colorPrimary" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/quick_audio_options_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+
+        <!-- More formats -->
         <LinearLayout
             android:id="@+id/quick_more_options"
             android:layout_width="match_parent"
             android:layout_height="48dp"
+            android:layout_marginTop="6dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:paddingHorizontal="8dp"
@@ -125,73 +182,65 @@
             android:focusable="true"
             android:background="?attr/selectableItemBackground">
 
-            <ImageView
-                android:id="@+id/quick_more_arrow"
-                android:layout_width="20dp"
-                android:layout_height="20dp"
-                android:src="@drawable/ic_back"
-                app:tint="?attr/colorOnSurfaceVariant"
-                android:contentDescription="@null" />
+            <TextView
+                android:id="@+id/quick_more_text"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/quick_more_formats"
+                android:textAlignment="viewStart"
+                android:textAppearance="?attr/textAppearanceLabelLarge"
+                android:textColor="?attr/colorPrimary" />
 
             <TextView
                 android:id="@+id/quick_more_count"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="الكل"
-                android:textSize="13sp"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:layout_marginStart="8dp" />
+                android:layout_marginEnd="6dp"
+                android:text="@string/quick_all"
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:textColor="?attr/colorOnSurfaceVariant" />
 
-            <View
-                android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
-
-            <TextView
-                android:id="@+id/quick_more_text"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="المزيد من التنسيقات"
-                android:textSize="14sp"
-                android:textStyle="bold"
-                android:textColor="?attr/colorOnSurface" />
-
+            <ImageView
+                android:id="@+id/quick_more_arrow"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:src="@drawable/ic_down"
+                app:tint="?attr/colorOnSurfaceVariant"
+                android:contentDescription="@null" />
         </LinearLayout>
 
-        <!-- Custom Media Options: Cut, Subtitles, Dubbing / Audio Language -->
+        <!-- Extras: trim, subtitles, audio language -->
         <LinearLayout
             android:id="@+id/quick_custom_options_row"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center"
-            android:layout_marginTop="8dp"
-            android:layout_marginBottom="4dp">
+            android:layout_marginTop="6dp">
 
-            <!-- Cut / Trim Button -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/quick_btn_cut"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="42dp"
                 android:layout_weight="1"
                 android:layout_marginEnd="4dp"
                 android:clickable="true"
                 android:focusable="true"
-                app:cardCornerRadius="12dp"
+                app:cardCornerRadius="21dp"
                 app:cardElevation="0dp"
                 app:strokeWidth="1dp"
                 app:strokeColor="?attr/colorOutlineVariant"
-                app:cardBackgroundColor="?attr/colorSurfaceVariant">
+                app:cardBackgroundColor="?attr/colorSurfaceContainerLow">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:orientation="horizontal"
                     android:gravity="center"
-                    android:paddingHorizontal="6dp">
+                    android:paddingHorizontal="8dp">
 
                     <ImageView
-                        android:id="@+id/quick_cut_icon"
                         android:layout_width="18dp"
                         android:layout_height="18dp"
                         android:src="@drawable/ic_crop"
@@ -203,38 +252,36 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="6dp"
-                        android:text="القص"
-                        android:textSize="12sp"
-                        android:textStyle="bold"
+                        android:text="@string/quick_cut"
+                        android:textAppearance="?attr/textAppearanceLabelLarge"
                         android:textColor="?attr/colorOnSurface"
-                        android:maxLines="1" />
+                        android:maxLines="1"
+                        android:ellipsize="end" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Subtitles Button -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/quick_btn_subs"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="42dp"
                 android:layout_weight="1"
                 android:layout_marginHorizontal="2dp"
                 android:clickable="true"
                 android:focusable="true"
-                app:cardCornerRadius="12dp"
+                app:cardCornerRadius="21dp"
                 app:cardElevation="0dp"
                 app:strokeWidth="1dp"
                 app:strokeColor="?attr/colorOutlineVariant"
-                app:cardBackgroundColor="?attr/colorSurfaceVariant">
+                app:cardBackgroundColor="?attr/colorSurfaceContainerLow">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:orientation="horizontal"
                     android:gravity="center"
-                    android:paddingHorizontal="6dp">
+                    android:paddingHorizontal="8dp">
 
                     <ImageView
-                        android:id="@+id/quick_subs_icon"
                         android:layout_width="18dp"
                         android:layout_height="18dp"
                         android:src="@drawable/ic_translate"
@@ -246,38 +293,36 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="6dp"
-                        android:text="الترجمة"
-                        android:textSize="12sp"
-                        android:textStyle="bold"
+                        android:text="@string/quick_subtitles"
+                        android:textAppearance="?attr/textAppearanceLabelLarge"
                         android:textColor="?attr/colorOnSurface"
-                        android:maxLines="1" />
+                        android:maxLines="1"
+                        android:ellipsize="end" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Dubbing / Audio Track Button -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/quick_btn_dubbing"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="42dp"
                 android:layout_weight="1"
                 android:layout_marginStart="4dp"
                 android:clickable="true"
                 android:focusable="true"
-                app:cardCornerRadius="12dp"
+                app:cardCornerRadius="21dp"
                 app:cardElevation="0dp"
                 app:strokeWidth="1dp"
                 app:strokeColor="?attr/colorOutlineVariant"
-                app:cardBackgroundColor="?attr/colorSurfaceVariant">
+                app:cardBackgroundColor="?attr/colorSurfaceContainerLow">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:orientation="horizontal"
                     android:gravity="center"
-                    android:paddingHorizontal="6dp">
+                    android:paddingHorizontal="8dp">
 
                     <ImageView
-                        android:id="@+id/quick_dubbing_icon"
                         android:layout_width="18dp"
                         android:layout_height="18dp"
                         android:src="@drawable/ic_music"
@@ -289,29 +334,31 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="6dp"
-                        android:text="الدبلجة"
-                        android:textSize="12sp"
-                        android:textStyle="bold"
+                        android:text="@string/quick_audio_track"
+                        android:textAppearance="?attr/textAppearanceLabelLarge"
                         android:textColor="?attr/colorOnSurface"
-                        android:maxLines="1" />
+                        android:maxLines="1"
+                        android:ellipsize="end" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
         </LinearLayout>
 
-        <!-- Prominent Download Button -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/quick_download_btn"
             style="@style/Widget.Material3.Button"
             android:layout_width="match_parent"
-            android:layout_height="54dp"
-            android:layout_marginTop="14dp"
-            android:text="بدء التنزيل"
-            android:textSize="16sp"
-            android:textStyle="bold"
-            app:cornerRadius="27dp"
-            app:backgroundTint="?attr/colorSecondary"
-            android:textColor="?attr/colorOnSecondary" />
+            android:layout_height="58dp"
+            android:layout_marginTop="18dp"
+            android:text="@string/quick_start_download"
+            android:textAppearance="?attr/textAppearanceTitleMedium"
+            app:icon="@drawable/ic_downloads"
+            app:iconGravity="textStart"
+            app:iconPadding="10dp"
+            app:cornerRadius="29dp"
+            app:backgroundTint="?attr/colorPrimary"
+            android:textColor="?attr/colorOnPrimary"
+            app:iconTint="?attr/colorOnPrimary" />
 
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

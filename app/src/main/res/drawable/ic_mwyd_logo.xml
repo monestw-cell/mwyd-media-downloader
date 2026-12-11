@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Full-colour MWYD logo for use inside the app (rounded tile) -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="12dp" />
+            <gradient
+                android:type="linear"
+                android:angle="315"
+                android:startColor="#2DD4BF"
+                android:centerColor="#0F9488"
+                android:endColor="#0B4F4A" />
+        </shape>
+    </item>
+    <item android:drawable="@drawable/ic_launcher_foreground" />
+</layer-list>
