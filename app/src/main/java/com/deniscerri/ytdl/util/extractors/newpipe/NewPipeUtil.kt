@@ -40,6 +40,32 @@ class NewPipeUtil(context: Context) {
 
     companion object {
         private var isInitialized = false
+
+        // the sheet asks for the same video's info more than once (details, then formats),
+        // so one network read is shared for a few minutes, and calls made at the same time wait for it
+        private const val STREAM_INFO_TTL_MS = 10 * 60 * 1000L
+        private val streamInfoCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, StreamInfo>>()
+        private val streamInfoLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
+        fun cachedStreamInfo(url: String): StreamInfo {
+            val key = url.getIDFromYoutubeURL() ?: url
+            streamInfoCache[key]?.let { (at, info) ->
+                if (System.currentTimeMillis() - at < STREAM_INFO_TTL_MS) return info
+            }
+            val lock = streamInfoLocks.getOrPut(key) { Any() }
+            synchronized(lock) {
+                streamInfoCache[key]?.let { (at, info) ->
+                    if (System.currentTimeMillis() - at < STREAM_INFO_TTL_MS) return info
+                }
+                val info = StreamInfo.getInfo(url)
+                streamInfoCache[key] = System.currentTimeMillis() to info
+                if (streamInfoCache.size > 30) {
+                    val now = System.currentTimeMillis()
+                    streamInfoCache.entries.removeAll { now - it.value.first >= STREAM_INFO_TTL_MS }
+                }
+                return info
+            }
+        }
     }
 
     init {
@@ -95,7 +121,7 @@ class NewPipeUtil(context: Context) {
 
         // 1. Try NewPipe StreamInfo first
         try {
-            val streamInfo = StreamInfo.getInfo(cleanUrl)
+            val streamInfo = cachedStreamInfo(cleanUrl)
             val vid = createVideoFromStream(streamInfo, url, true)
             if (vid != null && vid.title.isNotBlank()) {
                 return Result.success(listOf(vid))
@@ -117,7 +143,7 @@ class NewPipeUtil(context: Context) {
         try {
             val ytId = url.getIDFromYoutubeURL()
             val cleanUrl = if (ytId != null) "https://www.youtube.com/watch?v=$ytId" else url
-            val streamInfo = StreamInfo.getInfo(cleanUrl)
+            val streamInfo = cachedStreamInfo(cleanUrl)
             val vid = createVideoFromStream(streamInfo, url, true)
             return if (vid != null) Result.success(vid.formats) else Result.failure(Throwable("Failed to parse formats"))
         }catch(e: Exception) {
@@ -131,7 +157,7 @@ class NewPipeUtil(context: Context) {
         return kotlin.runCatching {
             val formatCollection = mutableListOf<MutableList<Format>>()
             urls.forEach { url ->
-                val streamInfo = StreamInfo.getInfo(url)
+                val streamInfo = cachedStreamInfo(url)
                 createVideoFromStream(streamInfo, url, true).apply {
                     if (this!!.formats.isEmpty()) return Result.failure(Throwable())
                     formatCollection.add(this.formats.toMutableList())

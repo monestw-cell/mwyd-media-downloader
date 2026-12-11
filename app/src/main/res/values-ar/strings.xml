@@ -582,6 +582,7 @@
     <string name="log_step_full_extraction">ما في معلومات محفوظة، yt-dlp بيقرأها الآن</string>
     <string name="log_step_running">تشغيل yt-dlp</string>
     <string name="log_step_first_output">أول رد من yt-dlp بعد %1$s</string>
+    <string name="log_step_transfer_started">بدأ نقل الملف بعد %1$s</string>
     <string name="log_step_finished">انتهى خلال %1$s</string>
     <string name="log_step_saved">انحفظ في %1$s</string>
     <string name="log_step_failed">فشل بعد %1$s</string>

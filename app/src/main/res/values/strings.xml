@@ -588,6 +588,7 @@
     <string name="log_step_full_extraction">No saved video info, yt-dlp reads it now</string>
     <string name="log_step_running">Starting yt-dlp</string>
     <string name="log_step_first_output">yt-dlp answered after %1$s</string>
+    <string name="log_step_transfer_started">Transfer started after %1$s</string>
     <string name="log_step_finished">Finished in %1$s</string>
     <string name="log_step_saved">Saved to %1$s</string>
     <string name="log_step_failed">Failed after %1$s</string>

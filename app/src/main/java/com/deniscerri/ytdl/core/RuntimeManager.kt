@@ -176,6 +176,9 @@ object RuntimeManager {
             initialized = true
             initLatch.countDown()
             updateLatch.countDown()
+
+            runCatching { cleanOldUnpackedYtdlp(ytdlpDir, ytdlpPath!!) }
+            prepareUnpackedYtdlpAsync()
         }
     }
 
@@ -205,6 +208,130 @@ object RuntimeManager {
         val completed = updateLatch.await(2, TimeUnit.MINUTES)
         if (!completed) {
             throw IllegalStateException("Update timed out or failed to complete")
+        }
+    }
+
+    private fun applyPythonEnvironment(processBuilder: ProcessBuilder) {
+        processBuilder.environment().apply {
+            this["LD_LIBRARY_PATH"] = ENV_LD_LIBRARY_PATH
+            if (OPEN_SSL_CONF != "") {
+                this["OPENSSL_CONF"] = OPEN_SSL_CONF
+            }
+            this["SSL_CERT_FILE"] = ENV_SSL_CERT_FILE
+            this["PATH"] = PATH
+            this["PYTHONHOME"] = ENV_PYTHONHOME
+            this["HOME"] = ENV_PYTHONHOME
+            this["TMPDIR"] = TMPDIR
+            // lines reach the app (and the log) the moment yt-dlp prints them
+            this["PYTHONUNBUFFERED"] = "1"
+            remove("PYTHONDONTWRITEBYTECODE")
+        }
+    }
+
+    /*
+     * yt-dlp ships as a zip app. Python can't keep compiled bytecode for modules imported from a zip,
+     * so every single run recompiled yt-dlp's core (YoutubeDL, utils, extractor index...) from source.
+     * On a phone that is most of the seconds before the first line of output.
+     * We unpack it once per yt-dlp version into a folder and compile it in the background; Python then
+     * loads the cached bytecode and starts several times faster. Until that is ready, the zip is used.
+     */
+    private const val UNPACKED_PREFIX = "unpacked_"
+    private const val SOURCE_MARKER = ".source"
+    private const val COMPILED_MARKER = ".compiled"
+    @Volatile private var unpackedYtdlpDir: File? = null
+    @Volatile private var preparingUnpacked = false
+
+    private fun ytdlpSignature(binary: File) = "${binary.length()}_${binary.lastModified()}"
+
+    /** What python is pointed at: the unpacked folder when it matches the current yt-dlp, else the zip app. */
+    private fun ytdlpEntryPoint(): File {
+        val binary = ytdlpPath!!
+        val dir = unpackedYtdlpDir
+        if (dir != null && File(dir, "__main__.py").isFile &&
+            runCatching { File(dir, SOURCE_MARKER).readText() }.getOrNull() == ytdlpSignature(binary)) {
+            return dir
+        }
+        prepareUnpackedYtdlpAsync()
+        return binary
+    }
+
+    private fun prepareUnpackedYtdlpAsync() {
+        synchronized(this) {
+            if (preparingUnpacked) return
+            preparingUnpacked = true
+        }
+        Thread {
+            try {
+                prepareUnpackedYtdlp()
+            } catch (e: Throwable) {
+                android.util.Log.w("RuntimeManager", "Could not unpack yt-dlp, using the zip app", e)
+            } finally {
+                preparingUnpacked = false
+            }
+        }.apply {
+            name = "ytdlp-unpack"
+            priority = Thread.MIN_PRIORITY
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun prepareUnpackedYtdlp() {
+        val binary = ytdlpPath ?: return
+        if (!binary.isFile || binary.length() == 0L) return
+        val parent = binary.parentFile ?: return
+        val signature = ytdlpSignature(binary)
+        val target = File(parent, UNPACKED_PREFIX + signature)
+
+        val alreadyUnpacked = File(target, "__main__.py").isFile &&
+                runCatching { File(target, SOURCE_MARKER).readText() }.getOrNull() == signature
+        if (!alreadyUnpacked) {
+            val tmp = File(parent, "unpacking_tmp")
+            tmp.deleteRecursively()
+            tmp.mkdirs()
+            val root = tmp.canonicalPath + File.separator
+            java.util.zip.ZipFile(binary).use { zip ->
+                val entries = zip.entries()
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    val out = File(tmp, entry.name)
+                    if (!out.canonicalPath.startsWith(root)) continue
+                    if (entry.isDirectory) {
+                        out.mkdirs()
+                    } else {
+                        out.parentFile?.mkdirs()
+                        zip.getInputStream(entry).use { input -> out.outputStream().use { input.copyTo(it) } }
+                    }
+                }
+            }
+            if (!File(tmp, "__main__.py").isFile) throw IOException("yt-dlp zip app has no __main__.py")
+            File(tmp, SOURCE_MARKER).writeText(signature)
+            target.deleteRecursively()
+            if (!tmp.renameTo(target)) throw IOException("could not move unpacked yt-dlp into place")
+        }
+        unpackedYtdlpDir = target
+
+        // compile everything once, so even the first download after an update starts fast
+        if (!File(target, COMPILED_MARKER).exists() && ::pythonLocation.isInitialized) {
+            val pb = ProcessBuilder(
+                pythonLocation.executable.absolutePath, "-m", "compileall", "-q", "-j", "1", target.absolutePath
+            ).redirectErrorStream(true)
+            applyPythonEnvironment(pb)
+            val process = pb.start()
+            process.inputStream.use { it.readBytes() }
+            if (process.waitFor() == 0) {
+                File(target, COMPILED_MARKER).writeText("ok")
+            }
+        }
+    }
+
+    /** Old unpacked versions are only removed at start-up, when no yt-dlp process can be using them. */
+    private fun cleanOldUnpackedYtdlp(ytdlpDir: File, binary: File) {
+        val keep = UNPACKED_PREFIX + ytdlpSignature(binary)
+        ytdlpDir.listFiles()?.forEach {
+            if (it.isDirectory && ((it.name.startsWith(UNPACKED_PREFIX) && it.name != keep) || it.name == "unpacking_tmp")) {
+                it.deleteRecursively()
+            }
         }
     }
 
@@ -333,21 +460,14 @@ object RuntimeManager {
         }
 
         val startTime = System.currentTimeMillis()
-        val fullCommand = mutableListOf<String>(pythonLocation.executable.absolutePath, ytdlpPath!!.absolutePath) + request.buildCommand()
+        val args = request.buildCommand()
+        // self-updates must rewrite the zip app itself, never the unpacked copy
+        val selfUpdate = args.any { it == "-U" || it == "--update" || it == "--update-to" }
+        val entryPoint = if (selfUpdate) ytdlpPath!! else ytdlpEntryPoint()
+        val fullCommand = mutableListOf<String>(pythonLocation.executable.absolutePath, entryPoint.absolutePath) + args
 
         val processBuilder = ProcessBuilder(fullCommand).redirectErrorStream(redirectErrorStream)
-
-        processBuilder.environment().apply {
-            this["LD_LIBRARY_PATH"] = ENV_LD_LIBRARY_PATH
-            if (OPEN_SSL_CONF != "") {
-                this["OPENSSL_CONF"] = OPEN_SSL_CONF
-            }
-            this["SSL_CERT_FILE"] = ENV_SSL_CERT_FILE
-            this["PATH"] = PATH
-            this["PYTHONHOME"] = ENV_PYTHONHOME
-            this["HOME"] = ENV_PYTHONHOME
-            this["TMPDIR"] = TMPDIR
-        }
+        applyPythonEnvironment(processBuilder)
 
         val outBuffer = StringBuffer()
         val errBuffer = StringBuffer()
