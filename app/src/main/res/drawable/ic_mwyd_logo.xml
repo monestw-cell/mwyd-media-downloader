@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Full-colour MWYD logo for use inside the app (Studio: lime tile, black arrow) -->
+<!-- Full-colour MWYD logo for use inside the app (Studio: black tile, lime glyph) -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
             <corners android:radius="10dp" />
-            <solid android:color="#D4FF3A" />
+            <solid android:color="#0A0A0A" />
+            <stroke android:width="1dp" android:color="#262626" />
         </shape>
     </item>
     <item android:drawable="@drawable/ic_launcher_foreground" />
