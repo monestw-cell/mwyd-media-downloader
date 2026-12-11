@@ -25,6 +25,7 @@ import com.deniscerri.ytdl.R
 import com.deniscerri.ytdl.core.RuntimeManager
 import com.deniscerri.ytdl.core.models.YTDLRequest
 import com.deniscerri.ytdl.database.DBManager
+import com.deniscerri.ytdl.database.models.DownloadItem
 import com.deniscerri.ytdl.database.models.HistoryItem
 import com.deniscerri.ytdl.database.models.LogItem
 import com.deniscerri.ytdl.database.repository.DownloadRepository
@@ -226,12 +227,15 @@ class DownloadWorker(
                         }
                     }
                     // one timestamped line in this video's log, so slow steps can be seen afterwards
+                    var launched = false
                     suspend fun step(text: String) {
                         val line = "[${clock.format(Date())}] $text"
                         stepLines.append(line).append('\n')
                         if (logDownloads && logItem != null && logItem!!.id > 0L) {
                             logRepo.update(line, logItem!!.id)
                         }
+                        // until yt-dlp prints something, the card shows what is happening
+                        if (!launched) WorkerEventBus.post(WorkerProgress(0, text, downloadItem.id, downloadItem.logID))
                     }
 
                     val writtenPath = downloadItem.format.format_note.contains("-P ")
@@ -244,25 +248,33 @@ class DownloadWorker(
                     var commandString = ""
                     var initialLogDetails = ""
 
-                    val logHeader = "Title: ${downloadItem.title}\n" +
-                            "URL: ${downloadItem.url}\n" +
-                            "Type: ${downloadItem.type}\n" +
-                            "Format: ${downloadItem.format.format_id} ${downloadItem.format.format_note}\n\n"
+                    val logHeader = downloadLogHeader(downloadItem)
 
                     runCatching {
                         // Open this video's log right away, so it can be read while the download is still starting
+                        WorkerEventBus.clear(downloadItem.id)
                         if (logDownloads) {
-                            val startLog = LogItem(
-                                0,
-                                downloadItem.title.ifBlank { downloadItem.playlistTitle.ifEmpty { downloadItem.url } },
-                                logHeader,
-                                downloadItem.format,
-                                downloadItem.type,
-                                System.currentTimeMillis(),
-                            )
-                            startLog.id = logRepo.insert(startLog)
-                            logItem = startLog
-                            downloadItem.logID = startLog.id
+                            // the log opened when it was added to the list, if it is still only that
+                            val queuedLog = downloadItem.logID?.takeIf { it > 0L }
+                                ?.let { id -> runCatching { logRepo.getItem(id) }.getOrNull() }
+                                ?.takeIf { l -> !l.content.contains("Command:") }
+                            if (queuedLog != null) {
+                                logItem = queuedLog
+                                val earlier = queuedLog.content.removePrefix(logHeader).trim('\n')
+                                if (earlier.isNotEmpty()) stepLines.append(earlier).append('\n')
+                            } else {
+                                val startLog = LogItem(
+                                    0,
+                                    downloadItem.title.ifBlank { downloadItem.playlistTitle.ifEmpty { downloadItem.url } },
+                                    logHeader,
+                                    downloadItem.format,
+                                    downloadItem.type,
+                                    System.currentTimeMillis(),
+                                )
+                                startLog.id = logRepo.insert(startLog)
+                                logItem = startLog
+                                downloadItem.logID = startLog.id
+                            }
                             downloadItem.status = DownloadRepository.Status.Active.toString()
                             dao.update(downloadItem)
                         }
@@ -339,12 +351,8 @@ class DownloadWorker(
                             )
                         }
                         dao.update(downloadItem)
-                        val firstOutput = java.util.concurrent.atomic.AtomicBoolean(false)
-                        val transferStarted = java.util.concurrent.atomic.AtomicBoolean(false)
-                        val combinedProgress = CombinedProgress(
-                            downloadItem.allFormats.filter { f -> f.filesize > 0 }.associate { f -> f.format_id to f.filesize }
-                        )
                         var lastProgressLoggedAt = 0L
+                        var lastShownProgress = 0
 
                         // a step found while yt-dlp runs (callback thread)
                         fun noteStep(text: String) {
@@ -353,64 +361,179 @@ class DownloadWorker(
                             synchronized(pendingLog) { pendingLog.append(stepLine).append('\n') }
                         }
 
-                        RuntimeManager.getInstance().destroyProcessById(downloadItem.id.toString())
-                        RuntimeManager.getInstance().execute(
-                            request = request!!,
-                            processId = downloadItem.id.toString(),
-                            redirectErrorStream = true,
-                            usingCacheDir = true,
-                            onLaunch = { mode, waitedMs ->
-                                if (waitedMs >= 100) {
-                                    noteStep(resources.getString(R.string.log_launch_waited, String.format(Locale.US, "%.1fs", waitedMs / 1000.0)))
-                                }
-                                noteStep(resources.getString(when (mode) {
-                                    RuntimeManager.LAUNCH_WARM -> R.string.log_launch_warm
-                                    RuntimeManager.LAUNCH_UNPACKED -> R.string.log_launch_unpacked
-                                    else -> R.string.log_launch_zip
-                                }))
-                            }
-                        ){ rawProgress, _, rawLine ->
-                            // "2: [download] ..." when video and audio come down at the same time
-                            val line = CombinedProgress.splitPart(rawLine).second
-                            if (firstOutput.compareAndSet(false, true)) {
-                                noteStep(resources.getString(R.string.log_step_first_output, elapsed()))
-                            }
-                            val isProgressLine = line.startsWith("[download]") && line.contains("% of")
-                            if ((isProgressLine || line.startsWith("[download] Destination:")) && transferStarted.compareAndSet(false, true)) {
-                                noteStep(resources.getString(R.string.log_step_transfer_started, elapsed()))
-                            }
-
-                            // video and audio count as one download from 0 to 100%
-                            val (progress, shownLine) = combinedProgress.feed(rawProgress, rawLine)
-                            WorkerEventBus.post(WorkerProgress(progress.toInt(), shownLine, downloadItem.id, downloadItem.logID))
-                            val title: String = downloadItem.title.ifEmpty { downloadItem.url }
+                        // what the card and the notification say while nothing visible happens
+                        fun showStage(text: String) {
+                            WorkerEventBus.post(WorkerProgress(lastShownProgress, text, downloadItem.id, downloadItem.logID))
                             notificationUtil.updateDownloadNotification(
-                                downloadItem.id.toInt(),
-                                shownLine, progress.toInt(), 0, title,
+                                downloadItem.id.toInt(), text, lastShownProgress, 0,
+                                downloadItem.title.ifEmpty { downloadItem.url },
                                 NotificationUtil.DOWNLOAD_SERVICE_CHANNEL_ID
                             )
-
-                            // keep every message, but only one progress line every few seconds, each with its time
-                            val now = System.currentTimeMillis()
-                            val keep = !isProgressLine || line.contains("100%") || now - lastProgressLoggedAt >= 3000
-                            if (keep) {
-                                if (isProgressLine) lastProgressLoggedAt = now
-                                val stamped = "[${clock.format(Date(now))}] $line"
-                                outputLines.append(stamped).append('\n')
-                                synchronized(pendingLog) { pendingLog.append(stamped).append('\n') }
-                                logString.append("$line\n")
-                            }
-                            if (logDownloads && now - lastLogFlushAt >= 1000) {
-                                lastLogFlushAt = now
-                                CoroutineScope(Dispatchers.IO).launch { flushLog() }
-                            }
                         }
+
+                        // After the download, yt-dlp merges and adds the title, chapters and cover. Say which of
+                        // those is running instead of a full bar, and note in the log how long each one took.
+                        val ppStage = java.util.concurrent.atomic.AtomicReference<String?>(null)
+                        val ppStageAt = java.util.concurrent.atomic.AtomicLong(0L)
+                        fun ppStageFor(line: String): String? {
+                            val tag = ppTag.find(line)?.groupValues?.get(1) ?: return null
+                            val res = when {
+                                tag == "Merger" -> R.string.download_stage_merging
+                                tag == "Metadata" -> R.string.download_stage_metadata
+                                tag == "EmbedThumbnail" || tag == "ThumbnailsConvertor" -> R.string.download_stage_thumbnail
+                                tag == "EmbedSubtitle" -> R.string.download_stage_subtitles
+                                tag == "ExtractAudio" -> R.string.download_stage_audio
+                                tag == "ffmpeg" || tag.startsWith("Fixup") || tag.startsWith("Video") ||
+                                    tag == "ModifyChapters" || tag == "SplitChapters" -> R.string.download_stage_converting
+                                else -> return null
+                            }
+                            return resources.getString(res)
+                        }
+                        fun endPpStage(now: Long) {
+                            val stage = ppStage.getAndSet(null) ?: return
+                            noteStep(resources.getString(R.string.log_step_pp_took, stage.removeSuffix("…"), seconds1(now - ppStageAt.get())))
+                        }
+
+                        // First try: the fast way (warm yt-dlp, links from the sheet, parts in parallel).
+                        // If that gets stuck, stop it and try once more the plain way, which doesn't depend
+                        // on any of those shortcuts. If that gets stuck too, fail with a clear message.
+                        var attempt = 0
+                        val response = run {
+                            while (true) {
+                                val firstOutput = java.util.concurrent.atomic.AtomicBoolean(false)
+                                val transferStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+                                val combinedProgress = CombinedProgress(
+                                    downloadItem.allFormats.filter { f -> f.filesize > 0 }.associate { f -> f.format_id to f.filesize }
+                                )
+                                val stuckFor = java.util.concurrent.atomic.AtomicReference<String?>(null)
+                                val watchdog = StallWatchdog(
+                                    startSilenceMs = if (attempt == 0) 75_000L else 150_000L,
+                                    transferSilenceMs = 90_000L,
+                                    onQuiet = { phase, quietMs ->
+                                        val wait = StallWatchdog.seconds(quietMs)
+                                        showStage(when (phase) {
+                                            StallWatchdog.Phase.STARTING -> resources.getString(R.string.download_waiting_answer, wait)
+                                            StallWatchdog.Phase.TRANSFER -> resources.getString(R.string.download_no_data, wait)
+                                            StallWatchdog.Phase.FINISHING -> ppStage.get()
+                                                ?.let { st -> "$st · ${StallWatchdog.seconds(System.currentTimeMillis() - ppStageAt.get())}" }
+                                                ?: resources.getString(R.string.download_finishing)
+                                        })
+                                    },
+                                    onStall = { phase, quietMs ->
+                                        val wait = StallWatchdog.seconds(quietMs)
+                                        stuckFor.set(wait)
+                                        noteStep(resources.getString(
+                                            if (phase == StallWatchdog.Phase.STARTING) R.string.log_step_stalled_start else R.string.log_step_stalled_transfer,
+                                            wait
+                                        ))
+                                        RuntimeManager.getInstance().killStuckProcess(downloadItem.id.toString())
+                                    }
+                                )
+
+                                RuntimeManager.getInstance().destroyProcessById(downloadItem.id.toString())
+                                val result = try {
+                                    RuntimeManager.getInstance().execute(
+                                        request = request!!,
+                                        processId = downloadItem.id.toString(),
+                                        redirectErrorStream = true,
+                                        usingCacheDir = true,
+                                        allowWarm = attempt == 0,
+                                        onLaunch = { mode, waitedMs ->
+                                            if (waitedMs >= 100) {
+                                                noteStep(resources.getString(R.string.log_launch_waited, String.format(Locale.US, "%.1fs", waitedMs / 1000.0)))
+                                            }
+                                            noteStep(resources.getString(when (mode) {
+                                                RuntimeManager.LAUNCH_WARM -> R.string.log_launch_warm
+                                                RuntimeManager.LAUNCH_UNPACKED -> R.string.log_launch_unpacked
+                                                else -> R.string.log_launch_zip
+                                            }))
+                                            launched = true
+                                            watchdog.start()
+                                        }
+                                    ){ rawProgress, _, rawLine ->
+                                        // "2: [download] ..." when video and audio come down at the same time
+                                        val line = CombinedProgress.splitPart(rawLine).second
+                                        if (firstOutput.compareAndSet(false, true)) {
+                                            noteStep(resources.getString(R.string.log_step_first_output, elapsed()))
+                                        }
+                                        val isProgressLine = line.startsWith("[download]") && line.contains("% of")
+                                        if ((isProgressLine || line.startsWith("[download] Destination:")) && transferStarted.compareAndSet(false, true)) {
+                                            noteStep(resources.getString(R.string.log_step_transfer_started, elapsed()))
+                                        }
+
+                                        // video and audio count as one download from 0 to 100%
+                                        val (progress, fedLine) = combinedProgress.feed(rawProgress, rawLine)
+                                        watchdog.onLine(line, isProgressLine, progress)
+                                        lastShownProgress = progress.toInt()
+                                        val lineAt = System.currentTimeMillis()
+                                        val stage = ppStageFor(line)
+                                        if (stage != null) {
+                                            if (stage != ppStage.get()) {
+                                                endPpStage(lineAt)
+                                                ppStageAt.set(lineAt)
+                                                ppStage.set(stage)
+                                            }
+                                        } else if (isProgressLine) {
+                                            endPpStage(lineAt)
+                                        }
+                                        val shownLine = stage ?: fedLine
+                                        WorkerEventBus.post(WorkerProgress(progress.toInt(), shownLine, downloadItem.id, downloadItem.logID))
+                                        val title: String = downloadItem.title.ifEmpty { downloadItem.url }
+                                        notificationUtil.updateDownloadNotification(
+                                            downloadItem.id.toInt(),
+                                            shownLine, progress.toInt(), 0, title,
+                                            NotificationUtil.DOWNLOAD_SERVICE_CHANNEL_ID
+                                        )
+
+                                        // keep every message, but only one progress line every few seconds, each with its time
+                                        val now = System.currentTimeMillis()
+                                        val keep = !isProgressLine || line.contains("100%") || now - lastProgressLoggedAt >= 3000
+                                        if (keep) {
+                                            if (isProgressLine) lastProgressLoggedAt = now
+                                            val stamped = "[${clock.format(Date(now))}] $line"
+                                            outputLines.append(stamped).append('\n')
+                                            synchronized(pendingLog) { pendingLog.append(stamped).append('\n') }
+                                            logString.append("$line\n")
+                                        }
+                                        if (logDownloads && now - lastLogFlushAt >= 1000) {
+                                            lastLogFlushAt = now
+                                            CoroutineScope(Dispatchers.IO).launch { flushLog() }
+                                        }
+                                    }
+                                } catch (e: Throwable) {
+                                    val stuck = stuckFor.get()
+                                    if (stuck == null || e is RuntimeManager.CanceledException) throw e
+                                    if (attempt > 0) throw IllegalStateException(resources.getString(R.string.download_stalled_error, stuck), e)
+                                    attempt++
+                                    // the plain way: no warm yt-dlp, no links from the sheet, no parallel parts
+                                    QuickInfoJson.delete(quickInfoJson)
+                                    quickInfoJson = null
+                                    val retryRequest = ytdlpUtil.buildYTDLRequest(downloadItem, null)
+                                    request = retryRequest
+                                    commandString = ytdlpUtil.parseYTDLRequestString(retryRequest)
+                                    noteStep(resources.getString(R.string.log_step_retry_plain))
+                                    synchronized(pendingLog) { pendingLog.append("Command:\n$commandString \n\n") }
+                                    outputLines.append("\n")
+                                    lastShownProgress = 0
+                                    showStage(resources.getString(R.string.log_step_retry_plain))
+                                    if (logDownloads) flushLog()
+                                    continue
+                                } finally {
+                                    watchdog.stop()
+                                }
+                                endPpStage(System.currentTimeMillis())
+                                return@run result
+                            }
+                            throw IllegalStateException("unreachable")
+                        }
+                        response
                     }.onSuccess {
                         QuickInfoJson.delete(quickInfoJson)
                         resultRepo.updateDownloadItem(downloadItem)?.apply {
                             dao.updateWithoutUpsert(this)
                         }
                         //val wasQuickDownloaded = resultDao.getCountInt() == 0
+                        var saveTookMs = -1L
                         runBlocking {
                             var finalPaths = mutableListOf<String>()
 
@@ -467,17 +590,23 @@ class DownloadWorker(
                                 }
 
                                 //move file from internal to set download directory
-                                WorkerEventBus.post(WorkerProgress(100, "Moving file to ${FileUtil.formatPath(downloadLocation)}", downloadItem.id, downloadItem.logID))
+                                val savingText = resources.getString(R.string.download_stage_saving, FileUtil.formatPath(downloadLocation))
+                                val saveStartedAt = System.currentTimeMillis()
+                                WorkerEventBus.post(WorkerProgress(100, savingText, downloadItem.id, downloadItem.logID))
+                                // a big file can take a while to copy; show that it is still going
+                                val savingTicker = launch {
+                                    while (true) {
+                                        delay(2000)
+                                        WorkerEventBus.post(WorkerProgress(100, "$savingText · ${StallWatchdog.seconds(System.currentTimeMillis() - saveStartedAt)}", downloadItem.id, downloadItem.logID))
+                                    }
+                                }
                                 try {
                                     finalPaths = withContext(Dispatchers.IO){
                                         FileUtil.moveFile(tempFileDir.absoluteFile,context, downloadLocation, keepCache){ p ->
-                                            WorkerEventBus.post(WorkerProgress(p, "Moving file to ${FileUtil.formatPath(downloadLocation)}", downloadItem.id, downloadItem.logID))
+                                            WorkerEventBus.post(WorkerProgress(p, savingText, downloadItem.id, downloadItem.logID))
                                         }
                                     }.filter { !it.matches("\\.(description)|(txt)\$".toRegex()) }.toMutableList()
-
-                                    if (finalPaths.isNotEmpty()){
-                                        WorkerEventBus.post(WorkerProgress(100, "Moved file to ${FileUtil.formatPath(downloadLocation)}", downloadItem.id, downloadItem.logID))
-                                    }
+                                    saveTookMs = System.currentTimeMillis() - saveStartedAt
                                 }catch (e: Exception){
                                     e.printStackTrace()
                                     if (e.message?.isNotBlank() == true) {
@@ -486,6 +615,8 @@ class DownloadWorker(
                                         }, 1000)
                                     }
 
+                                } finally {
+                                    savingTicker.cancel()
                                 }
                             }
 
@@ -566,6 +697,7 @@ class DownloadWorker(
 
                             if (logDownloads && logItem != null && logItem!!.id > 0L){
                                 val finish = StringBuilder()
+                                if (saveTookMs >= 0) finish.append("[${clock.format(Date())}] ").append(resources.getString(R.string.log_step_saved_took, seconds1(saveTookMs))).append('\n')
                                 finalPaths.forEach { p -> finish.append("[${clock.format(Date())}] ").append(resources.getString(R.string.log_step_saved, p)).append('\n') }
                                 finish.append("[${clock.format(Date())}] ").append(resources.getString(R.string.log_step_finished, elapsed()))
                                 synchronized(pendingLog) { pendingLog.setLength(0) }
@@ -766,3 +898,15 @@ class DownloadWorker(
     )
 
 }
+
+// "[Merger] Merging formats into ..." -> Merger
+private val ppTag = Regex("^\\[(\\w+)]")
+
+private fun seconds1(ms: Long): String = String.format(Locale.US, "%.1fs", ms / 1000.0)
+
+/** The first lines of a download's log; the same when it is added to the list and when it runs. */
+fun downloadLogHeader(item: DownloadItem): String =
+    "Title: ${item.title}\n" +
+        "URL: ${item.url}\n" +
+        "Type: ${item.type}\n" +
+        "Format: ${item.format.format_id} ${item.format.format_note}\n\n"

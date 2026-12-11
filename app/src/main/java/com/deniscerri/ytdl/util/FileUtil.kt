@@ -122,7 +122,8 @@ object FileUtil {
 
     @Throws(Exception::class)
      suspend fun moveFile(originDir: File, context: Context, destDir: String, keepCache: Boolean, progress: (p: Int) -> Unit) : List<String> {
-        return withContext(Dispatchers.Main){
+        // a large file takes a while to copy, so never on the main thread (the app would freeze meanwhile)
+        return withContext(Dispatchers.IO){
             val fileList = mutableListOf<String>()
             val dir = File(formatPath(destDir))
             if (!dir.exists()) dir.mkdirs()

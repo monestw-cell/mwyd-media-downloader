@@ -260,6 +260,35 @@ def _process_info(self, info_dict):
 
 YoutubeDL.process_info = _process_info
 
+# Finishing large files. yt-dlp asks ffmpeg for "+faststart" on every file it writes, so the merge and
+# the metadata pass each write the whole file twice, and adding the cover afterwards (mutagen) then has
+# to shift all of the video data once more. On a phone the file is played from local storage, where the
+# index at the end is fine, so leave it there: each pass writes the file once and the cover goes in
+# without moving the video.
+import yt_dlp.postprocessor.ffmpeg as _ffmpeg_pp  # noqa: E402
+
+_OrigPopen = _ffmpeg_pp.Popen
+
+
+class _NoFaststartPopen(_OrigPopen):
+    @classmethod
+    def run(cls, args, *a, **kw):
+        try:
+            if os.environ.get('MWYD_KEEP_FASTSTART') != '1' and 'ffmpeg' in os.path.basename(str(args[0])):
+                args = list(args)
+                i = 0
+                while i < len(args) - 1:
+                    if str(args[i]) == '-movflags' and str(args[i + 1]) == '+faststart':
+                        del args[i:i + 2]
+                    else:
+                        i += 1
+        except Exception:
+            pass
+        return super().run(args, *a, **kw)
+
+
+_ffmpeg_pp.Popen = _NoFaststartPopen
+
 
 # ---------------------------------------------------------------------------------------------
 # The server.

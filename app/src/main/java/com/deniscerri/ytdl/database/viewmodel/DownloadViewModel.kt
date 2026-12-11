@@ -21,6 +21,9 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import com.deniscerri.ytdl.App
 import com.deniscerri.ytdl.R
+import com.deniscerri.ytdl.database.models.LogItem
+import com.deniscerri.ytdl.database.repository.LogRepository
+import com.deniscerri.ytdl.work.downloadLogHeader
 import com.deniscerri.ytdl.core.RuntimeManager
 import com.deniscerri.ytdl.database.DBManager
 import com.deniscerri.ytdl.database.dao.CommandTemplateDao
@@ -1059,6 +1062,7 @@ class DownloadViewModel(private val application: Application) : AndroidViewModel
         val useScheduler = sharedPreferences.getBoolean("use_scheduler", false)
         if (useScheduler && !alarmScheduler.isDuringTheScheduledTime()){
             if (alarmScheduler.canSchedule()){
+                openQueueLogs(queuedItems)
                 repository.updateAll(queuedItems)
                 alarmScheduler.schedule()
             }else{
@@ -1066,6 +1070,7 @@ class DownloadViewModel(private val application: Application) : AndroidViewModel
                 result.message = context.getString(R.string.enable_alarm_permission)
             }
         }else{
+            openQueueLogs(queuedItems)
             val queued = repository.updateAll(queuedItems)
             println(queued.size)
 
@@ -1084,6 +1089,33 @@ class DownloadViewModel(private val application: Application) : AndroidViewModel
         }
 
         return result
+    }
+
+    /**
+     * Every download gets its log the moment it is added to the list, so even one that never starts
+     * leaves a trace of when it was added and what was asked for.
+     */
+    private suspend fun openQueueLogs(items: List<DownloadItem>) {
+        if (!sharedPreferences.getBoolean("log_downloads", true)) return
+        val logRepo = LogRepository(dbManager.logDao)
+        val clock = java.text.SimpleDateFormat("HH:mm:ss", Locale.US)
+        val queuedText = App.instance.getString(R.string.log_step_queued)
+        withContext(Dispatchers.IO) {
+            items.forEach { item ->
+                if (item.incognito) return@forEach
+                runCatching {
+                    val log = LogItem(
+                        0,
+                        item.title.ifBlank { item.playlistTitle.ifEmpty { item.url } },
+                        downloadLogHeader(item) + "[${clock.format(java.util.Date())}] $queuedText",
+                        item.format,
+                        item.type,
+                        System.currentTimeMillis(),
+                    )
+                    item.logID = logRepo.insert(log)
+                }
+            }
+        }
     }
 
     fun getQueuedCollectedFileSize() : Long {

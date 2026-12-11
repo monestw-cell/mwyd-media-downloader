@@ -446,6 +446,21 @@ object RuntimeManager {
         return false
     }
 
+    /**
+     * Stops a run that got stuck, but keeps it registered, so [execute] reports it as a failed run
+     * (which the caller can retry) and not as a pause or cancel by the user.
+     */
+    fun killStuckProcess(id: String) {
+        val p = idProcessMap[id] ?: return
+        if (p is WarmYtdlp.WarmProcess) {
+            p.destroy()
+            return
+        }
+        val pid = getProcessPid(p)
+        if (pid > 0) destroyChildProcesses(pid)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) p.destroyForcibly() else p.destroy()
+    }
+
     private fun getProcessPid(p: Process): Int {
         return try {
             val field = p.javaClass.getDeclaredField("pid")
@@ -477,6 +492,7 @@ object RuntimeManager {
         redirectErrorStream: Boolean = false,
         usingCacheDir: Boolean = false,
         onLaunch: ((String, Long) -> Unit)? = null,
+        allowWarm: Boolean = true,
         callback: ((Float, Long, String) -> Unit)? = null
     ) : ExecuteResponse {
         assertInit()
@@ -519,7 +535,7 @@ object RuntimeManager {
         val selfUpdate = args.any { it == "-U" || it == "--update" || it == "--update-to" }
 
         var waitedMs = 0L
-        val warm = if (selfUpdate) null else {
+        val warm = if (selfUpdate || !allowWarm) null else {
             val signature = ytdlpSignature(ytdlpPath!!)
             if (!WarmYtdlp.isReadyFor(signature)) {
                 runCatching { ensureWarm() }
