@@ -14,56 +14,59 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface HistoryDao {
 
-    @Query("SELECT * FROM history WHERE (title LIKE '%'||:query||'%' OR author LIKE '%'||:query||'%') AND type LIKE '%'||:type||'%' AND website LIKE '%'||:site||'%' ORDER BY " +
+    @Query("SELECT * FROM history WHERE (title LIKE '%'||:query||'%' OR author LIKE '%'||:query||'%') AND type LIKE '%'||:type||'%' AND website LIKE '%'||:site||'%' AND (:author = '' OR author = :author) ORDER BY " +
             "CASE WHEN :sort = 'ASC' THEN id END ASC," +
             "CASE WHEN :sort = 'DESC' THEN id END DESC," +
             "CASE WHEN :sort = '' THEN id END DESC ")
-    fun getHistorySortedByIDPaginated(query : String, type : String, site : String, sort : String) : PagingSource<Int, HistoryItem>
+    fun getHistorySortedByIDPaginated(query : String, type : String, site : String, author : String, sort : String) : PagingSource<Int, HistoryItem>
 
-    @Query("SELECT * FROM history WHERE (title LIKE '%'||:query||'%' OR author LIKE '%'||:query||'%') AND type LIKE '%'||:type||'%' AND website LIKE '%'||:site||'%' ORDER BY " +
+    @Query("SELECT * FROM history WHERE (title LIKE '%'||:query||'%' OR author LIKE '%'||:query||'%') AND type LIKE '%'||:type||'%' AND website LIKE '%'||:site||'%' AND (:author = '' OR author = :author) ORDER BY " +
             "CASE WHEN :sort = 'ASC' THEN title END ASC," +
             "CASE WHEN :sort = 'DESC' THEN title END DESC," +
             "CASE WHEN :sort = '' THEN title END DESC ")
-    fun getHistorySortedByTitlePaginated(query : String, type : String, site : String, sort : String) : PagingSource<Int, HistoryItem>
+    fun getHistorySortedByTitlePaginated(query : String, type : String, site : String, author : String, sort : String) : PagingSource<Int, HistoryItem>
 
-    @Query("SELECT * FROM history WHERE (title LIKE '%'||:query||'%' OR author LIKE '%'||:query||'%') AND type LIKE '%'||:type||'%' AND website LIKE '%'||:site||'%' ORDER BY " +
+    @Query("SELECT * FROM history WHERE (title LIKE '%'||:query||'%' OR author LIKE '%'||:query||'%') AND type LIKE '%'||:type||'%' AND website LIKE '%'||:site||'%' AND (:author = '' OR author = :author) ORDER BY " +
             "CASE WHEN :sort = 'ASC' THEN author END ASC," +
             "CASE WHEN :sort = 'DESC' THEN author END DESC," +
             "CASE WHEN :sort = '' THEN author END DESC ")
-    fun getHistorySortedByAuthorPaginated(query : String, type : String, site : String, sort : String) : PagingSource<Int, HistoryItem>
+    fun getHistorySortedByAuthorPaginated(query : String, type : String, site : String, author : String, sort : String) : PagingSource<Int, HistoryItem>
 
-    @Query("SELECT * FROM history WHERE (title LIKE '%'||:query||'%' OR author LIKE '%'||:query||'%') AND type LIKE '%'||:type||'%' AND website LIKE '%'||:site||'%' ORDER BY " +
+    @Query("SELECT * FROM history WHERE (title LIKE '%'||:query||'%' OR author LIKE '%'||:query||'%') AND type LIKE '%'||:type||'%' AND website LIKE '%'||:site||'%' AND (:author = '' OR author = :author) ORDER BY " +
             "CASE WHEN :sort = 'ASC' THEN filesize END ASC," +
             "CASE WHEN :sort = 'DESC' THEN filesize END DESC," +
             "CASE WHEN :sort = '' THEN filesize END DESC ")
-    fun getHistorySortedByFilesizePaginated(query : String, type : String, site : String, sort : String) : PagingSource<Int, HistoryItem>
+    fun getHistorySortedByFilesizePaginated(query : String, type : String, site : String, author : String, sort : String) : PagingSource<Int, HistoryItem>
 
-    @Query("SELECT id, downloadPath FROM history WHERE (title LIKE '%'||:query||'%' OR author LIKE '%'||:query||'%') AND type LIKE '%'||:type||'%' AND website LIKE '%'||:site||'%' ORDER BY " +
+    @Query("SELECT id, downloadPath FROM history WHERE (title LIKE '%'||:query||'%' OR author LIKE '%'||:query||'%') AND type LIKE '%'||:type||'%' AND website LIKE '%'||:site||'%' AND (:author = '' OR author = :author) ORDER BY " +
             "CASE WHEN :sort = 'ASC' THEN id END ASC," +
             "CASE WHEN :sort = 'DESC' THEN id END DESC," +
             "CASE WHEN :sort = '' THEN id END DESC ")
-    fun getHistoryIDsSortedByID(query : String, type : String, site : String, sort : String) : List<HistoryRepository.HistoryIDsAndPaths>
+    fun getHistoryIDsSortedByID(query : String, type : String, site : String, author : String, sort : String) : List<HistoryRepository.HistoryIDsAndPaths>
 
-    @Query("SELECT id, downloadPath FROM history WHERE (title LIKE '%'||:query||'%' OR author LIKE '%'||:query||'%') AND type LIKE '%'||:type||'%' AND website LIKE '%'||:site||'%' ORDER BY " +
+    @Query("SELECT id, downloadPath FROM history WHERE (title LIKE '%'||:query||'%' OR author LIKE '%'||:query||'%') AND type LIKE '%'||:type||'%' AND website LIKE '%'||:site||'%' AND (:author = '' OR author = :author) ORDER BY " +
             "CASE WHEN :sort = 'ASC' THEN title END ASC," +
             "CASE WHEN :sort = 'DESC' THEN title END DESC," +
             "CASE WHEN :sort = '' THEN title END DESC ")
-    fun getHistoryIDsSortedByTitle(query : String, type : String, site : String, sort : String) : List<HistoryRepository.HistoryIDsAndPaths>
+    fun getHistoryIDsSortedByTitle(query : String, type : String, site : String, author : String, sort : String) : List<HistoryRepository.HistoryIDsAndPaths>
 
-    @Query("SELECT id, downloadPath FROM history WHERE (title LIKE '%'||:query||'%' OR author LIKE '%'||:query||'%') AND type LIKE '%'||:type||'%' AND website LIKE '%'||:site||'%' ORDER BY " +
+    @Query("SELECT id, downloadPath FROM history WHERE (title LIKE '%'||:query||'%' OR author LIKE '%'||:query||'%') AND type LIKE '%'||:type||'%' AND website LIKE '%'||:site||'%' AND (:author = '' OR author = :author) ORDER BY " +
             "CASE WHEN :sort = 'ASC' THEN author END ASC," +
             "CASE WHEN :sort = 'DESC' THEN author END DESC," +
             "CASE WHEN :sort = '' THEN author END DESC ")
-    fun getHistoryIDsSortedByAuthor(query : String, type : String, site : String, sort : String) : List<HistoryRepository.HistoryIDsAndPaths>
+    fun getHistoryIDsSortedByAuthor(query : String, type : String, site : String, author : String, sort : String) : List<HistoryRepository.HistoryIDsAndPaths>
 
-    @Query("SELECT id, downloadPath FROM history WHERE (title LIKE '%'||:query||'%' OR author LIKE '%'||:query||'%') AND type LIKE '%'||:type||'%' AND website LIKE '%'||:site||'%' ORDER BY " +
+    @Query("SELECT id, downloadPath FROM history WHERE (title LIKE '%'||:query||'%' OR author LIKE '%'||:query||'%') AND type LIKE '%'||:type||'%' AND website LIKE '%'||:site||'%' AND (:author = '' OR author = :author) ORDER BY " +
             "CASE WHEN :sort = 'ASC' THEN filesize END ASC," +
             "CASE WHEN :sort = 'DESC' THEN filesize END DESC," +
             "CASE WHEN :sort = '' THEN filesize END DESC ")
-    fun getHistoryIDsSortedByFilesize(query : String, type : String, site : String, sort : String) : List<HistoryRepository.HistoryIDsAndPaths>
+    fun getHistoryIDsSortedByFilesize(query : String, type : String, site : String, author : String, sort : String) : List<HistoryRepository.HistoryIDsAndPaths>
 
     @Query("SELECT * FROM history")
     fun getAllHistory() : Flow<List<HistoryItem>>
+
+    @Query("SELECT author, COUNT(*) AS count FROM history WHERE author != '' GROUP BY author ORDER BY count DESC, author COLLATE NOCASE")
+    fun getChannels() : Flow<List<HistoryRepository.ChannelCount>>
 
     @Query("SELECT DISTINCT website FROM history")
     fun getWebsites() : Flow<List<String>>

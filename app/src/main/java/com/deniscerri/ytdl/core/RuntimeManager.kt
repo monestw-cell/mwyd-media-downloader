@@ -125,6 +125,7 @@ object RuntimeManager {
             val ytdlpDir = File(baseDir, ytdlpDirName)
             ytdlpPath = File(ytdlpDir, ytdlpBin)
             initYTDLP(appContext, ytdlpDir)
+            WarmYtdlp.prepare(appContext, baseDir)
 
             val locations = listOf(
                 pythonLocation,
@@ -176,6 +177,9 @@ object RuntimeManager {
             initialized = true
             initLatch.countDown()
             updateLatch.countDown()
+
+            runCatching { cleanOldUnpackedYtdlp(ytdlpDir, ytdlpPath!!) }
+            prepareUnpackedYtdlpAsync()
         }
     }
 
@@ -205,6 +209,182 @@ object RuntimeManager {
         val completed = updateLatch.await(2, TimeUnit.MINUTES)
         if (!completed) {
             throw IllegalStateException("Update timed out or failed to complete")
+        }
+    }
+
+    private fun applyPythonEnvironment(processBuilder: ProcessBuilder) {
+        processBuilder.environment().apply {
+            this["LD_LIBRARY_PATH"] = ENV_LD_LIBRARY_PATH
+            if (OPEN_SSL_CONF != "") {
+                this["OPENSSL_CONF"] = OPEN_SSL_CONF
+            }
+            this["SSL_CERT_FILE"] = ENV_SSL_CERT_FILE
+            this["PATH"] = PATH
+            this["PYTHONHOME"] = ENV_PYTHONHOME
+            this["HOME"] = ENV_PYTHONHOME
+            this["TMPDIR"] = TMPDIR
+            // lines reach the app (and the log) the moment yt-dlp prints them
+            this["PYTHONUNBUFFERED"] = "1"
+            remove("PYTHONDONTWRITEBYTECODE")
+        }
+    }
+
+    /*
+     * yt-dlp ships as a zip app. Python can't keep compiled bytecode for modules imported from a zip,
+     * so every single run recompiled yt-dlp's core (YoutubeDL, utils, extractor index...) from source.
+     * On a phone that is most of the seconds before the first line of output.
+     * We unpack it once per yt-dlp version into a folder and compile it in the background; Python then
+     * loads the cached bytecode and starts several times faster. Until that is ready, the zip is used.
+     */
+    private const val UNPACKED_PREFIX = "unpacked_"
+    private const val SOURCE_MARKER = ".source"
+    private const val COMPILED_MARKER = ".compiled"
+    @Volatile private var unpackedYtdlpDir: File? = null
+    @Volatile private var preparingUnpacked = false
+
+    private fun ytdlpSignature(binary: File) = "${binary.length()}_${binary.lastModified()}"
+
+    /** What python is pointed at: the unpacked folder when it matches the current yt-dlp, else the zip app. */
+    private fun ytdlpEntryPoint(): File {
+        val binary = ytdlpPath!!
+        val dir = unpackedYtdlpDir
+        if (dir != null && File(dir, "__main__.py").isFile &&
+            runCatching { File(dir, SOURCE_MARKER).readText() }.getOrNull() == ytdlpSignature(binary)) {
+            return dir
+        }
+        prepareUnpackedYtdlpAsync()
+        return binary
+    }
+
+    private fun prepareUnpackedYtdlpAsync() {
+        synchronized(this) {
+            if (preparingUnpacked) return
+            preparingUnpacked = true
+        }
+        Thread {
+            try {
+                prepareUnpackedYtdlp()
+            } catch (e: Throwable) {
+                android.util.Log.w("RuntimeManager", "Could not unpack yt-dlp, using the zip app", e)
+                ytdlpPath?.let { startWarm(it) }
+            } finally {
+                preparingUnpacked = false
+            }
+        }.apply {
+            name = "ytdlp-unpack"
+            // unpacking is quick and the first download waits for it, so it runs at normal priority
+            priority = Thread.NORM_PRIORITY
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun prepareUnpackedYtdlp() {
+        val binary = ytdlpPath ?: return
+        if (!binary.isFile || binary.length() == 0L) return
+        val parent = binary.parentFile ?: return
+        val signature = ytdlpSignature(binary)
+        val target = File(parent, UNPACKED_PREFIX + signature)
+
+        val alreadyUnpacked = File(target, "__main__.py").isFile &&
+                runCatching { File(target, SOURCE_MARKER).readText() }.getOrNull() == signature
+        if (!alreadyUnpacked) {
+            val tmp = File(parent, "unpacking_tmp")
+            tmp.deleteRecursively()
+            tmp.mkdirs()
+            val root = tmp.canonicalPath + File.separator
+            java.util.zip.ZipFile(binary).use { zip ->
+                val entries = zip.entries()
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    val out = File(tmp, entry.name)
+                    if (!out.canonicalPath.startsWith(root)) continue
+                    if (entry.isDirectory) {
+                        out.mkdirs()
+                    } else {
+                        out.parentFile?.mkdirs()
+                        zip.getInputStream(entry).use { input -> out.outputStream().use { input.copyTo(it) } }
+                    }
+                }
+            }
+            if (!File(tmp, "__main__.py").isFile) throw IOException("yt-dlp zip app has no __main__.py")
+            File(tmp, SOURCE_MARKER).writeText(signature)
+            target.deleteRecursively()
+            if (!tmp.renameTo(target)) throw IOException("could not move unpacked yt-dlp into place")
+        }
+        unpackedYtdlpDir = target
+        // keep a python with yt-dlp loaded from here on, so downloads don't pay for start-up
+        startWarm(target)
+
+        // compile everything once, so even the first download after an update starts fast
+        if (!File(target, COMPILED_MARKER).exists() && ::pythonLocation.isInitialized) {
+            // compiling is background work: run it (and the python it starts) at the lowest priority
+            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_LOWEST) }
+            val pb = ProcessBuilder(
+                pythonLocation.executable.absolutePath, "-m", "compileall", "-q", "-j", "1", target.absolutePath
+            ).redirectErrorStream(true)
+            applyPythonEnvironment(pb)
+            val process = pb.start()
+            process.inputStream.use { it.readBytes() }
+            if (process.waitFor() == 0) {
+                File(target, COMPILED_MARKER).writeText("ok")
+            }
+        }
+    }
+
+    private fun startWarm(entry: File) {
+        val binary = ytdlpPath ?: return
+        if (!::pythonLocation.isInitialized) return
+        WarmYtdlp.start(
+            python = pythonLocation.executable,
+            entry = entry,
+            signature = ytdlpSignature(binary),
+            ffmpeg = if (isFfmpegAvailable) ffmpegLocation.executable.absolutePath else null,
+            env = ::applyPythonEnvironment
+        )
+    }
+
+    /**
+     * Gets yt-dlp ready in the background as early as possible: when the app opens, a link is shared
+     * or the quality sheet opens. Returns at once; safe to call often.
+     */
+    fun warmUp(context: Context) {
+        val appContext = context.applicationContext
+        Thread {
+            runCatching {
+                init(appContext)
+                ensureWarm()
+            }
+        }.apply {
+            name = "ytdlp-warmup"
+            isDaemon = true
+            start()
+        }
+    }
+
+    /** Makes sure the warm yt-dlp is running for the current yt-dlp, without waiting for it. */
+    private fun ensureWarm() {
+        val binary = ytdlpPath ?: return
+        if (WarmYtdlp.isReadyFor(ytdlpSignature(binary))) return
+        val entry = ytdlpEntryPoint()
+        if (entry != binary) startWarm(entry)
+    }
+
+    /** How a run was started, as passed to onLaunch. */
+    const val LAUNCH_WARM = "warm"
+    const val LAUNCH_UNPACKED = "unpacked"
+    const val LAUNCH_ZIP = "zip"
+
+    /** How long a download waits for the always-ready yt-dlp before starting its own python. */
+    private const val WARM_WAIT_MS = 20_000L
+
+    /** Old unpacked versions are only removed at start-up, when no yt-dlp process can be using them. */
+    private fun cleanOldUnpackedYtdlp(ytdlpDir: File, binary: File) {
+        val keep = UNPACKED_PREFIX + ytdlpSignature(binary)
+        ytdlpDir.listFiles()?.forEach {
+            if (it.isDirectory && ((it.name.startsWith(UNPACKED_PREFIX) && it.name != keep) || it.name == "unpacking_tmp")) {
+                it.deleteRecursively()
+            }
         }
     }
 
@@ -296,6 +476,7 @@ object RuntimeManager {
         processId: String? = null,
         redirectErrorStream: Boolean = false,
         usingCacheDir: Boolean = false,
+        onLaunch: ((String, Long) -> Unit)? = null,
         callback: ((Float, Long, String) -> Unit)? = null
     ) : ExecuteResponse {
         assertInit()
@@ -333,31 +514,54 @@ object RuntimeManager {
         }
 
         val startTime = System.currentTimeMillis()
-        val fullCommand = mutableListOf<String>(pythonLocation.executable.absolutePath, ytdlpPath!!.absolutePath) + request.buildCommand()
+        val args = request.buildCommand()
+        // self-updates must rewrite the zip app itself, never the unpacked copy
+        val selfUpdate = args.any { it == "-U" || it == "--update" || it == "--update-to" }
+
+        var waitedMs = 0L
+        val warm = if (selfUpdate) null else {
+            val signature = ytdlpSignature(ytdlpPath!!)
+            if (!WarmYtdlp.isReadyFor(signature)) {
+                runCatching { ensureWarm() }
+                // The always-ready yt-dlp is on its way (the app was just opened or updated). A second
+                // python started next to it takes about as long and slows both down, so wait for it.
+                val waitStart = System.currentTimeMillis()
+                val deadline = waitStart + WARM_WAIT_MS
+                while (!WarmYtdlp.isReadyFor(signature) && (WarmYtdlp.isStarting() || preparingUnpacked)) {
+                    val left = deadline - System.currentTimeMillis()
+                    if (left <= 0) break
+                    WarmYtdlp.awaitReady(signature, minOf(250L, left))
+                }
+                waitedMs = System.currentTimeMillis() - waitStart
+            }
+            if (WarmYtdlp.isReadyFor(signature)) WarmYtdlp.launch(args, redirectErrorStream) else null
+        }
+
+        val entryPoint = if (selfUpdate) ytdlpPath!! else ytdlpEntryPoint()
+        val fullCommand = mutableListOf<String>(pythonLocation.executable.absolutePath, entryPoint.absolutePath) + args
 
         val processBuilder = ProcessBuilder(fullCommand).redirectErrorStream(redirectErrorStream)
-
-        processBuilder.environment().apply {
-            this["LD_LIBRARY_PATH"] = ENV_LD_LIBRARY_PATH
-            if (OPEN_SSL_CONF != "") {
-                this["OPENSSL_CONF"] = OPEN_SSL_CONF
-            }
-            this["SSL_CERT_FILE"] = ENV_SSL_CERT_FILE
-            this["PATH"] = PATH
-            this["PYTHONHOME"] = ENV_PYTHONHOME
-            this["HOME"] = ENV_PYTHONHOME
-            this["TMPDIR"] = TMPDIR
-        }
+        applyPythonEnvironment(processBuilder)
 
         val outBuffer = StringBuffer()
         val errBuffer = StringBuffer()
 
         val process = try {
-            processBuilder.start().also {
+            (warm ?: WarmYtdlp.startAtNormalPriority(processBuilder)).also {
                 if (processId != null) idProcessMap[processId] = it
             }
         } catch (e: IOException) {
             throw ExecuteException(e)
+        }
+        runCatching {
+            onLaunch?.invoke(
+                when {
+                    warm != null -> LAUNCH_WARM
+                    entryPoint.isDirectory -> LAUNCH_UNPACKED
+                    else -> LAUNCH_ZIP
+                },
+                waitedMs
+            )
         }
 
         return try {

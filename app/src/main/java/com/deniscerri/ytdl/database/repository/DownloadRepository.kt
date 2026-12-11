@@ -239,6 +239,22 @@ class DownloadRepository(private val downloadDao: DownloadDao) {
         return downloadDao.getProcessingSizeMetadata()
     }
 
+    companion object WifiOnly {
+        // starts the queue again once the phone is on an unmetered network (Wi-Fi)
+        fun startWifiOnlyWorker(context: Context, ids: List<Long>) {
+            val inputData = Data.Builder()
+                .putLongArray("priority_item_ids", ids.take(20).toLongArray())
+                .putBoolean("continue_after_priority_ids", true)
+                .build()
+            val request = OneTimeWorkRequestBuilder<DownloadWorker>()
+                .addTag("download")
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build())
+                .setInputData(inputData)
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork("mwyd_wifi_only", ExistingWorkPolicy.REPLACE, request)
+        }
+    }
+
     @SuppressLint("RestrictedApi")
     fun startDownloadWorker(queuedItems: List<DownloadItem>, context: Context, continueAfterPriorityItems: Boolean = true) : Result<String> {
         val sharedPreferences = PreferenceManager.getDefaultSharedPreferences(context)

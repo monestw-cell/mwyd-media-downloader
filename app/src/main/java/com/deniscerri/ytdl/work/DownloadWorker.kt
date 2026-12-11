@@ -34,6 +34,8 @@ import com.deniscerri.ytdl.util.Extensions.getIDFromYoutubeURL
 import com.deniscerri.ytdl.util.Extensions.getMediaDuration
 import com.deniscerri.ytdl.util.Extensions.toStringDuration
 import com.deniscerri.ytdl.util.FileUtil
+import com.deniscerri.ytdl.util.InfoPrefetcher
+import com.deniscerri.ytdl.util.extractors.ytdlp.QuickInfoJson
 import com.deniscerri.ytdl.util.NotificationUtil
 import com.deniscerri.ytdl.util.SubtitleAdjuster
 import com.deniscerri.ytdl.util.WorkerEventBus
@@ -47,7 +49,9 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
+import java.text.SimpleDateFormat
 import java.util.Collections
+import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -144,8 +148,14 @@ class DownloadWorker(
             PendingIntent.FLAG_IMMUTABLE
         )
 
-        queuedItems.collectLatest { items ->
+        val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        queuedItems.collectLatest { allItems ->
             if (this@DownloadWorker.isStopped) return@collectLatest
+
+            // downloads marked "only on Wi-Fi" wait while the phone is on mobile data
+            val onMetered = runCatching { connectivityManager.isActiveNetworkMetered }.getOrDefault(true)
+            val waitingForWifi = if (onMetered) allItems.filter { it.videoPreferences.onlyOnWifi } else emptyList()
+            val items = if (waitingForWifi.isEmpty()) allItems else allItems.filter { !it.videoPreferences.onlyOnWifi }
 
             val activeDownloads = dao.getActiveDownloadsList()
             activeDownloads.forEach {
@@ -157,6 +167,9 @@ class DownloadWorker(
             val running = synchronized(runningYTDLInstances) { ArrayList(runningYTDLInstances) }
             val useScheduler = sharedPreferences.getBoolean("use_scheduler", false)
             if (items.isEmpty() && running.isEmpty()) {
+                if (waitingForWifi.isNotEmpty()) {
+                    DownloadRepository.startWifiOnlyWorker(context, waitingForWifi.map { it.id })
+                }
                 WorkManager.getInstance(context).cancelWorkById(this@DownloadWorker.id)
                 return@collectLatest
             }
@@ -190,7 +203,36 @@ class DownloadWorker(
                     try {
                     val logString = StringBuilder()
                     var logItem: LogItem? = null
-                    val logDownloads = sharedPreferences.getBoolean("log_downloads", false) && !downloadItem.incognito
+                    val logDownloads = sharedPreferences.getBoolean("log_downloads", true) && !downloadItem.incognito
+                    val startedAt = System.currentTimeMillis()
+                    val stepLines = StringBuilder()
+                    var quickInfoJson: File? = null
+                    val clock = SimpleDateFormat("HH:mm:ss", Locale.US)
+                    fun elapsed(): String = String.format(Locale.US, "%.1fs", (System.currentTimeMillis() - startedAt) / 1000.0)
+                    val outputLines = StringBuffer()
+                    val pendingLog = StringBuilder()
+                    val logMutex = kotlinx.coroutines.sync.Mutex()
+                    var lastLogFlushAt = 0L
+                    // writes what was collected since the last write, in order
+                    suspend fun flushLog() {
+                        logMutex.lock()
+                        try {
+                            val chunk = synchronized(pendingLog) { pendingLog.toString().also { pendingLog.setLength(0) } }
+                            if (chunk.isNotEmpty() && logDownloads && logItem != null && logItem!!.id > 0L) {
+                                logRepo.update(chunk.trimEnd('\n'), logItem!!.id)
+                            }
+                        } finally {
+                            logMutex.unlock()
+                        }
+                    }
+                    // one timestamped line in this video's log, so slow steps can be seen afterwards
+                    suspend fun step(text: String) {
+                        val line = "[${clock.format(Date())}] $text"
+                        stepLines.append(line).append('\n')
+                        if (logDownloads && logItem != null && logItem!!.id > 0L) {
+                            logRepo.update(line, logItem!!.id)
+                        }
+                    }
 
                     val writtenPath = downloadItem.format.format_note.contains("-P ")
                     val noCache = writtenPath || (!sharedPreferences.getBoolean("cache_downloads", true) && File(FileUtil.formatPath(downloadItem.downloadPath)).canWrite())
@@ -202,9 +244,69 @@ class DownloadWorker(
                     var commandString = ""
                     var initialLogDetails = ""
 
+                    val logHeader = "Title: ${downloadItem.title}\n" +
+                            "URL: ${downloadItem.url}\n" +
+                            "Type: ${downloadItem.type}\n" +
+                            "Format: ${downloadItem.format.format_id} ${downloadItem.format.format_note}\n\n"
+
                     runCatching {
+                        // Open this video's log right away, so it can be read while the download is still starting
+                        if (logDownloads) {
+                            val startLog = LogItem(
+                                0,
+                                downloadItem.title.ifBlank { downloadItem.playlistTitle.ifEmpty { downloadItem.url } },
+                                logHeader,
+                                downloadItem.format,
+                                downloadItem.type,
+                                System.currentTimeMillis(),
+                            )
+                            startLog.id = logRepo.insert(startLog)
+                            logItem = startLog
+                            downloadItem.logID = startLog.id
+                            downloadItem.status = DownloadRepository.Status.Active.toString()
+                            dao.update(downloadItem)
+                        }
+                        step(resources.getString(R.string.log_step_started))
+
                         RuntimeManager.getInstance().assertInit(context)
-                        val req = ytdlpUtil.buildYTDLRequest(downloadItem)
+
+                        // The sheet already resolved every stream with NewPipe. Hand those links to yt-dlp
+                        // so it doesn't repeat the whole extraction before the transfer can start.
+                        val hasCachedInfo = downloadItem.playlistURL.isNullOrBlank() && ytdlpUtil.hasFreshInfoJson(downloadItem.url)
+                        if (!hasCachedInfo && downloadItem.playlistURL.isNullOrBlank()) {
+                            quickInfoJson = QuickInfoJson.write(context, downloadItem)
+                        }
+                        when {
+                            hasCachedInfo -> step(resources.getString(R.string.log_step_cached_info))
+                            quickInfoJson != null -> step(resources.getString(R.string.log_step_quick_info))
+                        }
+
+                        // Without usable links, wait for the extraction the sheet started instead of
+                        // starting a second one, so the request below can load its cached info.
+                        if (!hasCachedInfo && quickInfoJson == null && downloadItem.playlistURL.isNullOrBlank() && InfoPrefetcher.isRunning(downloadItem.url)) {
+                            step(resources.getString(R.string.log_step_waiting_info))
+                            notificationUtil.updateDownloadNotification(
+                                downloadItem.id.toInt(),
+                                resources.getString(R.string.download_reading_info), 0, 0,
+                                downloadItem.title.ifEmpty { downloadItem.url },
+                                NotificationUtil.DOWNLOAD_SERVICE_CHANNEL_ID
+                            )
+                            InfoPrefetcher.awaitIfRunning(downloadItem.url)
+                            step(resources.getString(R.string.log_step_info_ready, elapsed()))
+
+                            // the user may have paused or cancelled from the notification while we waited
+                            when (runCatching { dao.checkStatus(downloadItem.id) }.getOrNull()) {
+                                DownloadRepository.Status.Paused -> throw RuntimeManager.CanceledException()
+                                DownloadRepository.Status.Cancelled -> throw IllegalStateException("Cancelled")
+                                else -> {}
+                            }
+                        }
+
+                        if (!hasCachedInfo && quickInfoJson == null && !ytdlpUtil.hasFreshInfoJson(downloadItem.url)) {
+                            step(resources.getString(R.string.log_step_full_extraction))
+                        }
+
+                        val req = ytdlpUtil.buildYTDLRequest(downloadItem, quickInfoJson)
                         request = req
 
                         // DISABLED BECAUSE YT_DLP CONSIDERS DOWNLOAD FAILURE IF -U PART FAILS, #1043
@@ -219,48 +321,92 @@ class DownloadWorker(
                         notificationUtil.cancelDownloadNotification(NotificationUtil.DOWNLOAD_RESUME_NOTIFICATION_ID + downloadItem.id.toInt())
 
                         commandString = ytdlpUtil.parseYTDLRequestString(req)
-                        initialLogDetails = "Downloading:\n" +
-                                "Title: ${downloadItem.title}\n" +
-                                "URL: ${downloadItem.url}\n" +
-                                "Type: ${downloadItem.type}\n" +
-                                "Command:\n$commandString \n\n"
+                        val commandBlock = "Command:\n$commandString \n\n"
+                        if (logDownloads && logItem != null && logItem!!.id > 0L) {
+                            logRepo.update(commandBlock, logItem!!.id)
+                        }
+                        step(resources.getString(R.string.log_step_running))
+                        initialLogDetails = logHeader + stepLines.toString() + "\n" + commandBlock
                         logString.append(initialLogDetails)
-                        val createdLog = LogItem(
-                            0,
-                            downloadItem.title.ifBlank { downloadItem.playlistTitle.ifEmpty { downloadItem.url } },
-                            logString.toString(),
-                            downloadItem.format,
-                            downloadItem.type,
-                            System.currentTimeMillis(),
-                        )
-
-                        if (logDownloads) createdLog.id = logRepo.insert(createdLog)
-                        logItem = createdLog
-                        downloadItem.logID = createdLog.id
+                        if (logItem == null) {
+                            logItem = LogItem(
+                                0,
+                                downloadItem.title.ifBlank { downloadItem.playlistTitle.ifEmpty { downloadItem.url } },
+                                logString.toString(),
+                                downloadItem.format,
+                                downloadItem.type,
+                                System.currentTimeMillis(),
+                            )
+                        }
                         dao.update(downloadItem)
+                        val firstOutput = java.util.concurrent.atomic.AtomicBoolean(false)
+                        val transferStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+                        val combinedProgress = CombinedProgress(
+                            downloadItem.allFormats.filter { f -> f.filesize > 0 }.associate { f -> f.format_id to f.filesize }
+                        )
+                        var lastProgressLoggedAt = 0L
+
+                        // a step found while yt-dlp runs (callback thread)
+                        fun noteStep(text: String) {
+                            val stepLine = "[${clock.format(Date())}] $text"
+                            stepLines.append(stepLine).append('\n')
+                            synchronized(pendingLog) { pendingLog.append(stepLine).append('\n') }
+                        }
 
                         RuntimeManager.getInstance().destroyProcessById(downloadItem.id.toString())
                         RuntimeManager.getInstance().execute(
                             request = request!!,
                             processId = downloadItem.id.toString(),
                             redirectErrorStream = true,
-                            usingCacheDir = true
-                        ){ progress, _, line ->
-                            WorkerEventBus.post(WorkerProgress(progress.toInt(), line, downloadItem.id, downloadItem.logID))
+                            usingCacheDir = true,
+                            onLaunch = { mode, waitedMs ->
+                                if (waitedMs >= 100) {
+                                    noteStep(resources.getString(R.string.log_launch_waited, String.format(Locale.US, "%.1fs", waitedMs / 1000.0)))
+                                }
+                                noteStep(resources.getString(when (mode) {
+                                    RuntimeManager.LAUNCH_WARM -> R.string.log_launch_warm
+                                    RuntimeManager.LAUNCH_UNPACKED -> R.string.log_launch_unpacked
+                                    else -> R.string.log_launch_zip
+                                }))
+                            }
+                        ){ rawProgress, _, rawLine ->
+                            // "2: [download] ..." when video and audio come down at the same time
+                            val line = CombinedProgress.splitPart(rawLine).second
+                            if (firstOutput.compareAndSet(false, true)) {
+                                noteStep(resources.getString(R.string.log_step_first_output, elapsed()))
+                            }
+                            val isProgressLine = line.startsWith("[download]") && line.contains("% of")
+                            if ((isProgressLine || line.startsWith("[download] Destination:")) && transferStarted.compareAndSet(false, true)) {
+                                noteStep(resources.getString(R.string.log_step_transfer_started, elapsed()))
+                            }
+
+                            // video and audio count as one download from 0 to 100%
+                            val (progress, shownLine) = combinedProgress.feed(rawProgress, rawLine)
+                            WorkerEventBus.post(WorkerProgress(progress.toInt(), shownLine, downloadItem.id, downloadItem.logID))
                             val title: String = downloadItem.title.ifEmpty { downloadItem.url }
                             notificationUtil.updateDownloadNotification(
                                 downloadItem.id.toInt(),
-                                line, progress.toInt(), 0, title,
+                                shownLine, progress.toInt(), 0, title,
                                 NotificationUtil.DOWNLOAD_SERVICE_CHANNEL_ID
                             )
-                            CoroutineScope(Dispatchers.IO).launch {
-                                if (logDownloads && logItem != null) {
-                                    logRepo.update(line, logItem!!.id)
-                                }
+
+                            // keep every message, but only one progress line every few seconds, each with its time
+                            val now = System.currentTimeMillis()
+                            val keep = !isProgressLine || line.contains("100%") || now - lastProgressLoggedAt >= 3000
+                            if (keep) {
+                                if (isProgressLine) lastProgressLoggedAt = now
+                                val stamped = "[${clock.format(Date(now))}] $line"
+                                outputLines.append(stamped).append('\n')
+                                synchronized(pendingLog) { pendingLog.append(stamped).append('\n') }
                                 logString.append("$line\n")
+                            }
+                            if (logDownloads && now - lastLogFlushAt >= 1000) {
+                                lastLogFlushAt = now
+                                CoroutineScope(Dispatchers.IO).launch { flushLog() }
                             }
                         }
                     }.onSuccess {
+                        QuickInfoJson.delete(quickInfoJson)
                         resultRepo.updateDownloadItem(downloadItem)?.apply {
                             dao.updateWithoutUpsert(this)
                         }
@@ -389,7 +535,8 @@ class DownloadWorker(
                                             downloadItem.format,
                                             downloadItem.format.filesize,
                                             downloadItem.id,
-                                            commandString)
+                                            commandString,
+                                            logItem?.id?.takeIf { logDownloads && it > 0L })
                                         historyDao.insert(historyItem)
                                     }
                                 }
@@ -417,13 +564,23 @@ class DownloadWorker(
 
                             dao.delete(downloadItem.id)
 
-                            if (logDownloads && logItem != null){
-                                logRepo.update(initialLogDetails + it.out, logItem!!.id, true)
+                            if (logDownloads && logItem != null && logItem!!.id > 0L){
+                                val finish = StringBuilder()
+                                finalPaths.forEach { p -> finish.append("[${clock.format(Date())}] ").append(resources.getString(R.string.log_step_saved, p)).append('\n') }
+                                finish.append("[${clock.format(Date())}] ").append(resources.getString(R.string.log_step_finished, elapsed()))
+                                synchronized(pendingLog) { pendingLog.setLength(0) }
+                                logMutex.lock()
+                                try {
+                                    logRepo.update(logHeader + stepLines.toString() + "\n" + "Command:\n$commandString \n\n" + outputLines.toString() + "\n" + finish.toString(), logItem!!.id, true)
+                                } finally {
+                                    logMutex.unlock()
+                                }
                             }
                         }
 
                     }.onFailure {
                         request?.let { FileUtil.deleteConfigFiles(it) }
+                        QuickInfoJson.delete(quickInfoJson)
                         withContext(Dispatchers.Main){
                             notificationUtil.cancelDownloadNotification(downloadItem.id.toInt())
                         }
@@ -433,6 +590,7 @@ class DownloadWorker(
                         val isCancelled = currentStatus == DownloadRepository.Status.Cancelled || this@DownloadWorker.isStopped
 
                         if (isPaused) {
+                            runCatching { step(resources.getString(R.string.log_step_paused)) }
                             // Preserving partial files (.part) for resume; keeping status as Paused without error
                             downloadItem.status = DownloadRepository.Status.Paused.toString()
                             runBlocking {
@@ -466,7 +624,9 @@ class DownloadWorker(
                         )
 
                         if (logDownloads && activeLog.id > 0L){
+                            flushLog()
                             logRepo.update(it.message ?: "", activeLog.id)
+                            logRepo.update("[${clock.format(Date())}] " + resources.getString(R.string.log_step_failed, elapsed()), activeLog.id)
                         }else if (logDownloads){
                             logString.append("${it.message ?: it.stackTraceToString()}\n")
                             activeLog.content = logString.toString()

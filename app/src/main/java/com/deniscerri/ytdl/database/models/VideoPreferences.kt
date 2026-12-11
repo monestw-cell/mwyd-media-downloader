@@ -21,5 +21,7 @@ data class VideoPreferences (
     var compatibilityMode: Boolean = false,
     var embedThumbnail: Boolean = true,
     var cropValues: String = "",
-    var audioLanguage: String = ""
+    var audioLanguage: String = "",
+    // MWYD: wait for an unmetered network (Wi-Fi) before this item starts
+    var onlyOnWifi: Boolean = false
 ) : Parcelable

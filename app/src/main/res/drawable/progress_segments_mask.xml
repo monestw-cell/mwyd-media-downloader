@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cuts the progress bar into blocks: transparent segments with gaps in the card's colour -->
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:src="@drawable/progress_segment_gap"
+    android:tileModeX="repeat"
+    android:tileModeY="clamp"
+    android:tint="?attr/colorSurfaceContainer" />

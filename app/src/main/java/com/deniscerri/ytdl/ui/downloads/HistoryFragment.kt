@@ -437,6 +437,44 @@ class HistoryFragment : Fragment(), HistoryPaginatedAdapter.OnItemClickListener{
             sortSheet.show()
         }
 
+        // channels: pick one channel to see only its downloads
+        val channelChip = fragmentView.findViewById<Chip>(R.id.channel_chip)
+        var channelList: List<HistoryRepository.ChannelCount> = emptyList()
+        lifecycleScope.launch {
+            historyViewModel.channels.collectLatest { channelList = it }
+        }
+        lifecycleScope.launch {
+            historyViewModel.authorFilter.collectLatest { author ->
+                if (author.isEmpty()) {
+                    channelChip.text = getString(R.string.library_channels)
+                    channelChip.isCloseIconVisible = false
+                } else {
+                    channelChip.text = author
+                    channelChip.isCloseIconVisible = true
+                }
+            }
+        }
+        channelChip.setOnCloseIconClickListener {
+            historyViewModel.setAuthorFilter("")
+        }
+        channelChip.setOnClickListener {
+            if (channelList.isEmpty()) {
+                Toast.makeText(requireContext(), getString(R.string.library_no_channels), Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val current = historyViewModel.authorFilter.value
+            val labels = mutableListOf(getString(R.string.library_all_channels))
+            channelList.forEach { labels.add(getString(R.string.library_channel_count, it.author, it.count)) }
+            val checked = channelList.indexOfFirst { it.author == current }.let { if (it < 0) 0 else it + 1 }
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.library_channels)
+                .setSingleChoiceItems(labels.toTypedArray(), checked) { d, which ->
+                    historyViewModel.setAuthorFilter(if (which == 0) "" else channelList[which - 1].author)
+                    d.dismiss()
+                }
+                .show()
+        }
+
         //format
         val audio = fragmentView.findViewById<Chip>(R.id.audio_chip)
         audio.setOnClickListener {
@@ -492,6 +530,9 @@ class HistoryFragment : Fragment(), HistoryPaginatedAdapter.OnItemClickListener{
                         downloadViewModel.queueDownloads(listOf(downloadItem), ignoreDuplicates = true)
                     }
                     historyViewModel.delete(it, false)
+                },
+                openLog = { logID ->
+                    findNavController().navigate(R.id.downloadLogFragment, bundleOf("logID" to logID))
                 },
                 redownloadShowDownloadCard = {
                     downloadCardViewModel.setResultItem(downloadViewModel.createResultItemFromHistory(it))

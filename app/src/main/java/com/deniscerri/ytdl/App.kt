@@ -66,6 +66,18 @@ class App : Application() {
             sp.edit().putInt("spl", SPL).apply()
         }
 
+        // every download keeps its own log now; turn it on once for existing installs too
+        if (!sp.getBoolean("mwyd_logs_on_by_default", false)) {
+            sp.edit().putBoolean("log_downloads", true).putBoolean("mwyd_logs_on_by_default", true).apply()
+        }
+
+        // prefer H.264 (plays everywhere) over AV1/VP9 at the same resolution; set once for existing installs too
+        if (!sp.getBoolean("mwyd_h264_by_default", false)) {
+            val editor = sp.edit().putBoolean("mwyd_h264_by_default", true)
+            if (sp.getString("video_codec", "").isNullOrEmpty()) editor.putString("video_codec", "avc|h264")
+            editor.apply()
+        }
+
     }
 
     private fun createNotificationChannels() {

@@ -53,6 +53,17 @@
                             android:text="@string/sort_by"
                             app:chipIcon="@drawable/ic_down" />
 
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/channel_chip"
+                            style="@style/Widget.Material3.Chip.Assist"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:maxWidth="200dp"
+                            android:ellipsize="end"
+                            android:text="@string/library_channels"
+                            app:chipIcon="@drawable/baseline_person_24"
+                            app:closeIconEnabled="false" />
+
                     </com.google.android.material.chip.ChipGroup>
 
                     <View style="@style/Divider.Vertical"/>

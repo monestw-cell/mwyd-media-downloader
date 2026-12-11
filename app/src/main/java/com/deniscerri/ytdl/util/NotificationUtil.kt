@@ -28,6 +28,7 @@ import com.deniscerri.ytdl.receiver.CancelWorkReceiver
 import com.deniscerri.ytdl.receiver.PauseDownloadNotificationReceiver
 import com.deniscerri.ytdl.receiver.ResumeActivity
 import com.deniscerri.ytdl.util.Extensions.toBitmap
+import androidx.core.graphics.drawable.toBitmap as drawableToBitmap
 import java.io.File
 import kotlin.random.Random
 
@@ -42,6 +43,16 @@ class NotificationUtil(var context: Context) {
 
     private val notificationManager: NotificationManagerCompat = NotificationManagerCompat.from(context)
     private val resources: Resources = context.resources
+
+    // Large notification icon: the full-colour launcher icon rendered to a bitmap.
+    private val appLogo: android.graphics.Bitmap? by lazy {
+        runCatching {
+            androidx.appcompat.content.res.AppCompatResources.getDrawable(context, R.mipmap.ic_launcher)
+                ?.drawableToBitmap(192, 192)
+        }.getOrNull()
+    }
+
+    private fun appLogoBitmap(): android.graphics.Bitmap? = appLogo
 
     private val canPostPromotedNotifications = Build.VERSION.SDK_INT >= 36 && notificationManager.canPostPromotedNotifications()
 
@@ -137,12 +148,9 @@ class NotificationUtil(var context: Context) {
             .setContentTitle(resources.getString(R.string.observe_sources))
             .setContentText(title)
             .setOngoing(true)
-            .setSmallIcon(R.drawable.ic_launcher_foreground_large)
+            .setSmallIcon(R.drawable.ic_stat_mwyd)
             .setLargeIcon(
-                BitmapFactory.decodeResource(
-                    resources,
-                    R.drawable.ic_launcher_foreground_large
-                )
+                appLogoBitmap()
             )
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -169,7 +177,7 @@ class NotificationUtil(var context: Context) {
                     android.R.drawable.stat_sys_download
                 )
             )
-            .setContentText("")
+            .setContentText(resources.getString(R.string.download_starting))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setProgress(PROGRESS_MAX, PROGRESS_CURR, true)
@@ -186,12 +194,9 @@ class NotificationUtil(var context: Context) {
 
         notificationBuilder
             .setContentTitle(title)
-            .setSmallIcon(R.drawable.ic_launcher_foreground_large)
+            .setSmallIcon(R.drawable.ic_stat_mwyd)
             .setLargeIcon(
-                BitmapFactory.decodeResource(
-                    resources,
-                    R.drawable.ic_launcher_foreground_large
-                )
+                appLogoBitmap()
             )
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -250,7 +255,7 @@ class NotificationUtil(var context: Context) {
                 R.drawable.ic_terminal
             }
 
-            else -> R.drawable.ic_launcher_foreground_large
+            else -> R.drawable.ic_stat_mwyd
         }
 
         val contentText = StringBuilder("$title")
@@ -258,7 +263,7 @@ class NotificationUtil(var context: Context) {
         val bitmap = iconType.toBitmap(context)
         notificationBuilder
             .setContentTitle("${res.getString(R.string.downloaded)} $title")
-            .setSmallIcon(R.drawable.ic_launcher_foreground_large)
+            .setSmallIcon(R.drawable.ic_stat_mwyd)
             .setLargeIcon(bitmap)
             .setGroup(DOWNLOAD_FINISHED_NOTIFICATION_ID.toString())
             .setContentText(title)
@@ -330,7 +335,7 @@ class NotificationUtil(var context: Context) {
         ) {
             //make summary notification
             val summaryNotification = getBuilder(DOWNLOAD_WORKER_CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_launcher_foreground_large)
+                .setSmallIcon(R.drawable.ic_stat_mwyd)
                 .setLargeIcon(bitmap)
                 .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
                 .setGroup(DOWNLOAD_FINISHED_NOTIFICATION_ID.toString())
@@ -449,7 +454,7 @@ class NotificationUtil(var context: Context) {
 
         var contentText = ""
         if (queue > 1) contentText += """${queue - 1} ${resources.getString(R.string.items_left)}""" + "\n"
-        contentText += desc.replace("\\[.*?\\] ".toRegex(), "")
+        contentText += prettyProgressLine(desc) ?: desc.replace("\\[.*?\\] ".toRegex(), "")
 
         val pauseIntent = Intent(context, PauseDownloadNotificationReceiver::class.java)
         pauseIntent.putExtra("itemID", id)
@@ -494,7 +499,7 @@ class NotificationUtil(var context: Context) {
                 ).build()
 
                 val builder = Notification.Builder(context, channel)
-                    .setSmallIcon(R.drawable.ic_launcher_foreground_large)
+                    .setSmallIcon(R.drawable.ic_stat_mwyd)
                     .setContentTitle("$progress%")
                     .setContentText(title)
                     .setSubText(contentText)
@@ -562,6 +567,21 @@ class NotificationUtil(var context: Context) {
         }
     }
 
+    private val ytdlpProgressRegex = Regex("""\[download\]\s+([\d.]+)%\s+of\s+~?\s*([\d.]+\s*\w+)(?:\s+in\s+[\d:]+)?(?:\s+at\s+(\S+/s))?(?:\s+ETA\s+(\S+))?""")
+
+    /** Turns yt-dlp's raw progress line into "12.5 MiB of 80 MiB • 3.1 MiB/s • 00:21 left". */
+    private fun prettyProgressLine(line: String): String? {
+        val m = ytdlpProgressRegex.find(line) ?: return null
+        val percent = m.groupValues[1].toFloatOrNull() ?: return null
+        val total = m.groupValues[2]
+        val speed = m.groupValues[3].takeIf { it.isNotBlank() && !it.startsWith("Unknown") }
+        val eta = m.groupValues[4].takeIf { it.isNotBlank() && it != "Unknown" }
+        val parts = mutableListOf(resources.getString(R.string.download_progress_of, "${percent.toInt()}%", total))
+        if (speed != null) parts.add(speed)
+        if (eta != null) parts.add(resources.getString(R.string.download_time_left, eta))
+        return parts.joinToString(" • ")
+    }
+
     fun cancelDownloadNotification(id: Int) {
         notificationManager.cancel(id)
     }
@@ -576,12 +596,9 @@ class NotificationUtil(var context: Context) {
         return notificationBuilder
             .setContentTitle(resources.getString(R.string.cleanup_leftover_downloads))
             .setCategory(Notification.CATEGORY_EVENT)
-            .setSmallIcon(R.drawable.ic_launcher_foreground_large)
+            .setSmallIcon(R.drawable.ic_stat_mwyd)
             .setLargeIcon(
-                BitmapFactory.decodeResource(
-                    resources,
-                    R.drawable.ic_launcher_foreground_large
-                )
+                appLogoBitmap()
             )
             .setContentText("")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -712,12 +729,9 @@ class NotificationUtil(var context: Context) {
             .setContentTitle(resources.getString(R.string.updating_download_data))
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_MESSAGE)
-            .setSmallIcon(R.drawable.ic_launcher_foreground_large)
+            .setSmallIcon(R.drawable.ic_stat_mwyd)
             .setLargeIcon(
-                BitmapFactory.decodeResource(
-                    resources,
-                    R.drawable.ic_launcher_foreground_large
-                )
+                appLogoBitmap()
             )
             .setContentText("")
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -778,12 +792,9 @@ class NotificationUtil(var context: Context) {
 
         notificationBuilder
             .setContentTitle(resources.getString(R.string.finished_download_notification_channel_name))
-            .setSmallIcon(R.drawable.ic_launcher_foreground_large)
+            .setSmallIcon(R.drawable.ic_stat_mwyd)
             .setLargeIcon(
-                BitmapFactory.decodeResource(
-                    resources,
-                    R.drawable.ic_launcher_foreground_large
-                )
+                appLogoBitmap()
             )
             .setContentIntent(openMultipleDownloads)
             .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -805,12 +816,9 @@ class NotificationUtil(var context: Context) {
 
         notificationBuilder
             .setContentTitle(resources.getString(R.string.all_queries_finished))
-            .setSmallIcon(R.drawable.ic_launcher_foreground_large)
+            .setSmallIcon(R.drawable.ic_stat_mwyd)
             .setLargeIcon(
-                BitmapFactory.decodeResource(
-                    resources,
-                    R.drawable.ic_launcher_foreground_large
-                )
+                appLogoBitmap()
             )
             .setContentIntent(openMultipleDownloads)
             .setPriority(NotificationCompat.PRIORITY_MAX)

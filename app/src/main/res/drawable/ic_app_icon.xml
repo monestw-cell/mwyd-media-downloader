@@ -4,5 +4,5 @@
         android:width="120dp"
         android:height="120dp"
         android:gravity="center"
-        android:drawable="@drawable/ic_launcher_foreground" />
+        android:drawable="@drawable/ic_mwyd_logo" />
 </layer-list>

@@ -24,5 +24,7 @@ data class HistoryItem(
     @ColumnInfo(defaultValue = "0")
     val downloadId: Long,
     @ColumnInfo(defaultValue = "")
-    val command: String = ""
+    val command: String = "",
+    @ColumnInfo(defaultValue = "NULL")
+    val logID: Long? = null
 )

@@ -663,6 +663,55 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
         return crc.value.toString(16) // 8 hex chars max
     }
 
+    /**
+     * True when a usable yt-dlp info json for [url] is already cached and young enough
+     * for [buildYTDLRequest] to pass it with --load-info-json.
+     */
+    fun hasFreshInfoJson(url: String, maxAgeMs: Long = INFO_JSON_MAX_AGE_MS): Boolean {
+        val file = getInfoJsonFile(url) ?: return false
+        return file.isFile && file.length() > 0 && System.currentTimeMillis() - file.lastModified() <= maxAgeMs
+    }
+
+    fun canPrefetchInfoJson(url: String): Boolean {
+        if (url.isBlank() || !url.isURL()) return false
+        if (url.endsWith(".txt")) return false
+        if (url.isYoutubeURL() && (url.contains("playlist?list=") || url.getIDFromYoutubeURL() == null)) return false
+        if (sharedPreferences.getBoolean("disable_write_info_json", false)) return false
+        return true
+    }
+
+    /**
+     * Runs the slow part of a download ahead of time: yt-dlp extracts the video info
+     * (web page, player script, signature and n challenges) and caches it as an info json.
+     * The download then starts with --load-info-json and begins transferring right away.
+     *
+     * For YouTube the quick sheet gets its title and formats from NewPipe, which writes no
+     * info json, so before this every download redid the full extraction after the user
+     * tapped Download. That was the long "preparing download" wait.
+     */
+    fun prefetchInfoJson(url: String, processId: String): Boolean {
+        if (!canPrefetchInfoJson(url)) return false
+        if (hasFreshInfoJson(url)) return true
+
+        val request = YTDLRequest(url)
+        request.applyDefaultOptionsForFetchingData(url)
+        if (url.isYoutubeURL()) {
+            request.setYoutubeExtractorArgs(url)
+        }
+        if (!request.hasOption("--no-playlist")) request.addOption("--no-playlist")
+        request.addWriteInfoJson(url)
+        // share yt-dlp's cache (player scripts, solved challenges) with the download itself
+        request.addOption("--cache-dir", File(FileUtil.getCacheYTDLPPath(context)).apply { mkdirs() }.absolutePath)
+
+        return runCatching {
+            RuntimeManager.getInstance().execute(request, processId = processId, usingCacheDir = true)
+            hasFreshInfoJson(url)
+        }.getOrElse {
+            Log.w("YTDLPUtil", "Info prefetch failed for $url: ${it.message}")
+            hasFreshInfoJson(url)
+        }
+    }
+
     @OptIn(ExperimentalStdlibApi::class)
     private fun getInfoJsonFile(url: String): File? {
         val cachePath = FileUtil.getInfoJsonPath(context)
@@ -851,7 +900,12 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
     }
 
     @SuppressLint("RestrictedApi")
-    fun buildYTDLRequest(downloadItem: DownloadItem) : YTDLRequest {
+    /**
+     * @param quickInfoJson an info json built from the formats the download sheet already has
+     * (see [QuickInfoJson]). Used when no yt-dlp info json is cached, so the download skips
+     * yt-dlp's own extraction and starts transferring right away.
+     */
+    fun buildYTDLRequest(downloadItem: DownloadItem, quickInfoJson: File? = null) : YTDLRequest {
         var useItemURL = sharedPreferences.getBoolean("use_itemurl_instead_playlisturl", false)
         // for /releases youtube channel playlists that have playlists inside of them, cant use indexing or match filter id, so download on its own
         if (downloadItem.url.isYoutubeURL() && downloadItem.url.getIDFromYoutubeURL() == null) {
@@ -1085,8 +1139,11 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
                 val infoJsonFile = getInfoJsonFile(infoJsonURL)
                 // If resuming a partial download, don't use stale cached info.json (stream URLs might be expired/forbidden)
                 val isResuming = downDir.exists() && (downDir.listFiles()?.any { it.name.endsWith(".part") || it.name.endsWith(".ytdl") } == true)
-                if (!isResuming && infoJsonFile != null && System.currentTimeMillis() - infoJsonFile.lastModified() <= (1000 * 60 * 60 * 2)) {
+                if (!isResuming && infoJsonFile != null && infoJsonFile.length() > 0 && System.currentTimeMillis() - infoJsonFile.lastModified() <= INFO_JSON_MAX_AGE_MS) {
                     request.addOption("--load-info-json", infoJsonFile.absolutePath)
+                }else if (!isResuming && quickInfoJson != null && quickInfoJson.isFile && quickInfoJson.length() > 0) {
+                    // yt-dlp falls back to the page URL by itself if these links are refused
+                    request.addOption("--load-info-json", quickInfoJson.absolutePath)
                 }else {
                     ytDlRequest.addWriteInfoJson(infoJsonURL)
                 }
@@ -1345,7 +1402,7 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
 
                 val f = StringBuilder()
 
-                val preferredCodec = sharedPreferences.getString("video_codec", "")
+                val preferredCodec = sharedPreferences.getString("video_codec", "avc|h264")
                 val vCodecPrefIndex = context.getStringArray(R.array.video_codec_values).indexOf(preferredCodec)
                 var vCodecPref = context.getStringArray(R.array.video_codec_values_ytdlp)[vCodecPrefIndex]
 
@@ -1688,5 +1745,10 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
         val ytdlpCache = File(FileUtil.getCacheYTDLPPath(context))
         ytDlRequest.addOption("--cache-dir", ytdlpCache.absolutePath)
         return ytDlRequest
+    }
+
+    companion object {
+        /** YouTube stream links stay valid for hours; 2 hours keeps a safe margin. */
+        const val INFO_JSON_MAX_AGE_MS = 1000L * 60 * 60 * 2
     }
 }

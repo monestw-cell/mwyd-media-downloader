@@ -4,8 +4,8 @@
         <item name="android:windowLightStatusBar">?attr/isLightTheme</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="alertDialogTheme">@style/ThemeOverlay.Material3.MaterialAlertDialog</item>
-        <item name="dialogCornerRadius">28dp</item>
-        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.Material3.BottomSheetDialog</item>
+        <item name="dialogCornerRadius">22dp</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.MWYD.BottomSheetDialog</item>
         <item name="materialCardViewStyle">@style/Widget.MWYD.CardView</item>
         <item name="materialButtonStyle">@style/Widget.MWYD.Button</item>
         <item name="windowActionModeOverlay">true</item>
@@ -15,25 +15,47 @@
         <item name="snackbarStyle">@style/snackBarStyle</item>
         <item name="preferenceTheme">@style/PreferenceTheme</item>
         <item name="android:windowOptOutEdgeToEdgeEnforcement" tools:targetApi="35">true</item>
+        <item name="fontFamily">@font/cairo</item>
+        <item name="android:fontFamily">@font/cairo</item>
+        <item name="textAppearanceDisplayLarge">@style/TextAppearance.MWYD.DisplayLarge</item>
+        <item name="textAppearanceDisplayMedium">@style/TextAppearance.MWYD.DisplayMedium</item>
+        <item name="textAppearanceDisplaySmall">@style/TextAppearance.MWYD.DisplaySmall</item>
+        <item name="textAppearanceHeadlineLarge">@style/TextAppearance.MWYD.HeadlineLarge</item>
+        <item name="textAppearanceHeadlineMedium">@style/TextAppearance.MWYD.HeadlineMedium</item>
+        <item name="textAppearanceHeadlineSmall">@style/TextAppearance.MWYD.HeadlineSmall</item>
+        <item name="textAppearanceTitleLarge">@style/TextAppearance.MWYD.TitleLarge</item>
+        <item name="textAppearanceTitleMedium">@style/TextAppearance.MWYD.TitleMedium</item>
+        <item name="textAppearanceTitleSmall">@style/TextAppearance.MWYD.TitleSmall</item>
+        <item name="textAppearanceBodyLarge">@style/TextAppearance.MWYD.BodyLarge</item>
+        <item name="textAppearanceBodyMedium">@style/TextAppearance.MWYD.BodyMedium</item>
+        <item name="textAppearanceBodySmall">@style/TextAppearance.MWYD.BodySmall</item>
+        <item name="textAppearanceLabelLarge">@style/TextAppearance.MWYD.LabelLarge</item>
+        <item name="textAppearanceLabelMedium">@style/TextAppearance.MWYD.LabelMedium</item>
+        <item name="textAppearanceLabelSmall">@style/TextAppearance.MWYD.LabelSmall</item>
+        <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.MWYD.Small</item>
+        <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.MWYD.Medium</item>
+        <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.MWYD.Large</item>
+        <item name="bottomNavigationStyle">@style/Widget.MWYD.BottomNav</item>
+        <item name="linearProgressIndicatorStyle">@style/Widget.MWYD.ProgressBar</item>
     </style>
 
     <style name="Widget.MWYD.CardView" parent="Widget.Material3.CardView.Elevated">
-        <item name="cardCornerRadius">20dp</item>
+        <item name="cardCornerRadius">14dp</item>
         <item name="cardElevation">0dp</item>
         <item name="strokeWidth">1dp</item>
         <item name="strokeColor">?attr/colorOutlineVariant</item>
     </style>
 
     <style name="Widget.MWYD.Button" parent="Widget.Material3.Button">
-        <item name="cornerRadius">16dp</item>
+        <item name="cornerRadius">12dp</item>
     </style>
 
     <style name="Widget.MWYD.Button.Outlined" parent="Widget.Material3.Button.OutlinedButton">
-        <item name="cornerRadius">16dp</item>
+        <item name="cornerRadius">12dp</item>
     </style>
 
     <style name="Widget.MWYD.Button.Text" parent="Widget.Material3.Button.TextButton">
-        <item name="cornerRadius">16dp</item>
+        <item name="cornerRadius">12dp</item>
     </style>
 
     <style name="Theme.Red" parent="BaseTheme">
@@ -285,6 +307,12 @@
         <item name="colorOnSurfaceInverse">@color/mwyd_theme_light_inverseOnSurface</item>
         <item name="colorSurfaceInverse">@color/mwyd_theme_light_inverseSurface</item>
         <item name="colorPrimaryInverse">@color/mwyd_theme_light_inversePrimary</item>
+        <item name="colorOutlineVariant">@color/mwyd_theme_light_outlineVariant</item>
+        <item name="colorSurfaceContainerLowest">@color/mwyd_theme_light_surfaceContainerLowest</item>
+        <item name="colorSurfaceContainerLow">@color/mwyd_theme_light_surfaceContainerLow</item>
+        <item name="colorSurfaceContainer">@color/mwyd_theme_light_surfaceContainer</item>
+        <item name="colorSurfaceContainerHigh">@color/mwyd_theme_light_surfaceContainerHigh</item>
+        <item name="colorSurfaceContainerHighest">@color/mwyd_theme_light_surfaceContainerHighest</item>
     </style>
 
     <style name="Pure">

@@ -94,20 +94,130 @@
         <item name="shapeAppearance">@style/ShapeAppearance.MWYD.Pill</item>
     </style>
 
+    <style name="ShapeAppearance.MWYD.Thumb" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">12dp</item>
+    </style>
+
     <style name="ShapeAppearance.MWYD.Pill" parent="">
         <item name="cornerFamily">rounded</item>
         <item name="cornerSize">16dp</item>
     </style>
 
     <style name="TextAppearance.MWYD.Display" parent="TextAppearance.Material3.HeadlineLarge">
-        <item name="android:fontFamily">sans-serif-black</item>
+        <item name="android:fontFamily">@font/cairo_black</item>
+        <item name="fontFamily">@font/cairo_black</item>
         <item name="android:letterSpacing">-0.02</item>
     </style>
 
     <style name="TextAppearance.MWYD.SectionTitle" parent="TextAppearance.Material3.TitleMedium">
-        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:fontFamily">@font/cairo_bold</item>
+        <item name="fontFamily">@font/cairo_bold</item>
         <item name="android:textAllCaps">true</item>
         <item name="android:letterSpacing">0.12</item>
         <item name="android:textSize">13sp</item>
+    </style>
+
+    <!-- ===== Studio design: type, shapes, sheets ===== -->
+    <style name="TextAppearance.MWYD.DisplayLarge" parent="TextAppearance.Material3.DisplayLarge">
+        <item name="fontFamily">@font/cairo_black</item>
+        <item name="android:fontFamily">@font/cairo_black</item>
+    </style>
+    <style name="TextAppearance.MWYD.DisplayMedium" parent="TextAppearance.Material3.DisplayMedium">
+        <item name="fontFamily">@font/cairo_black</item>
+        <item name="android:fontFamily">@font/cairo_black</item>
+    </style>
+    <style name="TextAppearance.MWYD.DisplaySmall" parent="TextAppearance.Material3.DisplaySmall">
+        <item name="fontFamily">@font/cairo_black</item>
+        <item name="android:fontFamily">@font/cairo_black</item>
+    </style>
+    <style name="TextAppearance.MWYD.HeadlineLarge" parent="TextAppearance.Material3.HeadlineLarge">
+        <item name="fontFamily">@font/cairo_black</item>
+        <item name="android:fontFamily">@font/cairo_black</item>
+    </style>
+    <style name="TextAppearance.MWYD.HeadlineMedium" parent="TextAppearance.Material3.HeadlineMedium">
+        <item name="fontFamily">@font/cairo_black</item>
+        <item name="android:fontFamily">@font/cairo_black</item>
+    </style>
+    <style name="TextAppearance.MWYD.HeadlineSmall" parent="TextAppearance.Material3.HeadlineSmall">
+        <item name="fontFamily">@font/cairo_black</item>
+        <item name="android:fontFamily">@font/cairo_black</item>
+    </style>
+    <style name="TextAppearance.MWYD.TitleLarge" parent="TextAppearance.Material3.TitleLarge">
+        <item name="fontFamily">@font/cairo_bold</item>
+        <item name="android:fontFamily">@font/cairo_bold</item>
+    </style>
+    <style name="TextAppearance.MWYD.TitleMedium" parent="TextAppearance.Material3.TitleMedium">
+        <item name="fontFamily">@font/cairo_bold</item>
+        <item name="android:fontFamily">@font/cairo_bold</item>
+    </style>
+    <style name="TextAppearance.MWYD.TitleSmall" parent="TextAppearance.Material3.TitleSmall">
+        <item name="fontFamily">@font/cairo_bold</item>
+        <item name="android:fontFamily">@font/cairo_bold</item>
+    </style>
+    <style name="TextAppearance.MWYD.BodyLarge" parent="TextAppearance.Material3.BodyLarge">
+        <item name="fontFamily">@font/cairo</item>
+        <item name="android:fontFamily">@font/cairo</item>
+    </style>
+    <style name="TextAppearance.MWYD.BodyMedium" parent="TextAppearance.Material3.BodyMedium">
+        <item name="fontFamily">@font/cairo</item>
+        <item name="android:fontFamily">@font/cairo</item>
+    </style>
+    <style name="TextAppearance.MWYD.BodySmall" parent="TextAppearance.Material3.BodySmall">
+        <item name="fontFamily">@font/cairo</item>
+        <item name="android:fontFamily">@font/cairo</item>
+    </style>
+    <style name="TextAppearance.MWYD.LabelLarge" parent="TextAppearance.Material3.LabelLarge">
+        <item name="fontFamily">@font/cairo_bold</item>
+        <item name="android:fontFamily">@font/cairo_bold</item>
+    </style>
+    <style name="TextAppearance.MWYD.LabelMedium" parent="TextAppearance.Material3.LabelMedium">
+        <item name="fontFamily">@font/cairo_bold</item>
+        <item name="android:fontFamily">@font/cairo_bold</item>
+    </style>
+    <style name="TextAppearance.MWYD.LabelSmall" parent="TextAppearance.Material3.LabelSmall">
+        <item name="fontFamily">@font/cairo_bold</item>
+        <item name="android:fontFamily">@font/cairo_bold</item>
+    </style>
+
+    <style name="ShapeAppearance.MWYD.Small" parent="ShapeAppearance.Material3.SmallComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">10dp</item>
+    </style>
+    <style name="ShapeAppearance.MWYD.Medium" parent="ShapeAppearance.Material3.MediumComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">14dp</item>
+    </style>
+    <style name="ShapeAppearance.MWYD.Large" parent="ShapeAppearance.Material3.LargeComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">22dp</item>
+    </style>
+    <style name="ShapeAppearance.MWYD.Sheet" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSizeTopLeft">22dp</item>
+        <item name="cornerSizeTopRight">22dp</item>
+        <item name="cornerSizeBottomLeft">0dp</item>
+        <item name="cornerSizeBottomRight">0dp</item>
+    </style>
+    <style name="Widget.MWYD.BottomSheet" parent="Widget.Material3.BottomSheet.Modal">
+        <item name="shapeAppearance">@style/ShapeAppearance.MWYD.Sheet</item>
+        <item name="backgroundTint">?attr/colorSurfaceContainerLow</item>
+    </style>
+    <style name="ThemeOverlay.MWYD.BottomSheetDialog" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/Widget.MWYD.BottomSheet</item>
+    </style>
+    <style name="Widget.MWYD.Chip" parent="Widget.Material3.Chip.Filter">
+        <item name="shapeAppearance">@style/ShapeAppearance.Material3.Corner.Full</item>
+        <item name="android:textAppearance">@style/TextAppearance.MWYD.LabelLarge</item>
+    </style>
+    <style name="Widget.MWYD.BottomNav" parent="Widget.Material3.BottomNavigationView">
+        <item name="itemTextAppearanceActive">@style/TextAppearance.MWYD.LabelMedium</item>
+        <item name="itemTextAppearanceInactive">@style/TextAppearance.MWYD.LabelMedium</item>
+    </style>
+    <style name="Widget.MWYD.ProgressBar" parent="Widget.Material3.LinearProgressIndicator">
+        <item name="trackThickness">8dp</item>
+        <item name="trackCornerRadius">2dp</item>
+        <item name="trackColor">?attr/colorSurfaceContainerHighest</item>
+        <item name="indicatorColor">?attr/colorPrimary</item>
     </style>
 </resources>

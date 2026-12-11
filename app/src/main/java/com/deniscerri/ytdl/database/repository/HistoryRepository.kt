@@ -14,6 +14,7 @@ import java.io.File
 class HistoryRepository(private val historyDao: HistoryDao) {
     val items : Flow<List<HistoryItem>> = historyDao.getAllHistory()
     val websites : Flow<List<String>> = historyDao.getWebsites()
+    val channels : Flow<List<ChannelCount>> = historyDao.getChannels()
     val count : Flow<Int> = historyDao.getCount()
 
     enum class HistorySortType {
@@ -40,17 +41,22 @@ class HistoryRepository(private val historyDao: HistoryDao) {
         return historyDao.getAllHistoryByIDs(ids)
     }
 
+    data class ChannelCount(
+        val author: String,
+        val count: Int
+    )
+
     data class HistoryIDsAndPaths(
         val id: Long,
         val downloadPath: List<String>
     )
 
-    fun getFilteredIDs (query : String, type : String, site : String, sortType: HistorySortType, sort: SORTING, statusFilter: HistoryViewModel.HistoryStatus) : List<Long> {
+    fun getFilteredIDs (query : String, type : String, site : String, author : String, sortType: HistorySortType, sort: SORTING, statusFilter: HistoryViewModel.HistoryStatus) : List<Long> {
         var filtered = when(sortType){
-            HistorySortType.DATE ->  historyDao.getHistoryIDsSortedByID(query, type, site, sort.toString())
-            HistorySortType.TITLE ->  historyDao.getHistoryIDsSortedByTitle(query, type, site, sort.toString())
-            HistorySortType.AUTHOR ->  historyDao.getHistoryIDsSortedByAuthor(query, type, site, sort.toString())
-            HistorySortType.FILESIZE -> historyDao.getHistoryIDsSortedByFilesize(query, type, site, sort.toString())
+            HistorySortType.DATE ->  historyDao.getHistoryIDsSortedByID(query, type, site, author, sort.toString())
+            HistorySortType.TITLE ->  historyDao.getHistoryIDsSortedByTitle(query, type, site, author, sort.toString())
+            HistorySortType.AUTHOR ->  historyDao.getHistoryIDsSortedByAuthor(query, type, site, author, sort.toString())
+            HistorySortType.FILESIZE -> historyDao.getHistoryIDsSortedByFilesize(query, type, site, author, sort.toString())
         }
 
         when(statusFilter) {
@@ -65,13 +71,13 @@ class HistoryRepository(private val historyDao: HistoryDao) {
         return filtered.map { it.id }
     }
 
-    fun getPaginatedSource(query : String, type : String, site : String, sortType: HistorySortType, sort: SORTING) : PagingSource<Int, HistoryItem> {
+    fun getPaginatedSource(query : String, type : String, site : String, author : String, sortType: HistorySortType, sort: SORTING) : PagingSource<Int, HistoryItem> {
         val source = when(sortType){
-            HistorySortType.DATE ->  historyDao.getHistorySortedByIDPaginated(query, type, site, sort.toString())
-            HistorySortType.TITLE ->  historyDao.getHistorySortedByTitlePaginated(query, type, site, sort.toString())
-            HistorySortType.AUTHOR ->  historyDao.getHistorySortedByAuthorPaginated(query, type, site, sort.toString())
+            HistorySortType.DATE ->  historyDao.getHistorySortedByIDPaginated(query, type, site, author, sort.toString())
+            HistorySortType.TITLE ->  historyDao.getHistorySortedByTitlePaginated(query, type, site, author, sort.toString())
+            HistorySortType.AUTHOR ->  historyDao.getHistorySortedByAuthorPaginated(query, type, site, author, sort.toString())
             HistorySortType.FILESIZE ->  {
-                historyDao.getHistorySortedByFilesizePaginated(query, type, site, sort.toString())
+                historyDao.getHistorySortedByFilesizePaginated(query, type, site, author, sort.toString())
             }
         }
 

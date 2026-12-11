@@ -36,6 +36,7 @@ import android.widget.ArrayAdapter
 import android.widget.ProgressBar
 import android.widget.RadioButton
 import android.widget.RadioGroup
+import com.deniscerri.ytdl.App
 import com.deniscerri.ytdl.R
 import com.deniscerri.ytdl.database.enums.DownloadType
 import com.deniscerri.ytdl.database.models.DownloadItem
@@ -50,11 +51,14 @@ import com.deniscerri.ytdl.receiver.ShareActivity
 import com.deniscerri.ytdl.ui.BaseActivity
 import com.deniscerri.ytdl.ui.more.cookies.WebViewActivity
 import com.deniscerri.ytdl.util.Extensions.getIDFromYoutubeURL
+import com.deniscerri.ytdl.util.Extensions.loadThumbnail
+import com.deniscerri.ytdl.util.InfoPrefetcher
 import com.deniscerri.ytdl.util.UiUtil
 import com.facebook.shimmer.ShimmerFrameLayout
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.elevation.SurfaceColors
 import com.google.android.material.progressindicator.LinearProgressIndicator
@@ -103,9 +107,11 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
     private var quickSubsLanguages: String = "ar"
     private var quickSelectedAudioFormat: String? = null
     private var quickSelectedAudioLanguage: String? = null
+    private var quickAudioContainer: String = "m4a"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.deniscerri.ytdl.core.RuntimeManager.warmUp(requireContext())
         downloadViewModel = ViewModelProvider(requireActivity())[DownloadViewModel::class.java]
         historyViewModel = ViewModelProvider(requireActivity())[HistoryViewModel::class.java]
         resultViewModel = ViewModelProvider(requireActivity())[ResultViewModel::class.java]
@@ -128,6 +134,12 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
         result = res
         currentDownloadItem = dwl
         incognito = currentDownloadItem?.incognito ?: sharedPreferences.getBoolean("incognito", false)
+
+        // Start yt-dlp's extraction now, while the user picks a quality,
+        // so tapping Download starts the transfer right away.
+        if (result.playlistURL.isNullOrBlank() && result.url.isNotBlank()) {
+            InfoPrefetcher.prefetch(requireContext(), result.url)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -1141,9 +1153,9 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
                 val opt = selectedQuickOption
                 if (opt != null) {
                     val sizeStr = if (opt.estimatedBytes > 0) " • ${formatBytes(opt.estimatedBytes)}" else ""
-                    btn.text = "تنزيل (${opt.label}$sizeStr)"
+                    btn.text = getString(R.string.quick_download_with, "${opt.label}$sizeStr")
                 } else {
-                    btn.text = "بدء التنزيل"
+                    btn.text = getString(R.string.quick_start_download)
                 }
             }
         }
@@ -1163,7 +1175,7 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
 
             iconView.setImageResource(R.drawable.ic_music)
             labelText.text = opt.label
-            sizeText.text = if (opt.estimatedBytes > 0) formatBytes(opt.estimatedBytes) else "--"
+            sizeText.text = if (opt.estimatedBytes > 0) formatBytes(opt.estimatedBytes) else getString(R.string.quick_size_unknown)
 
             val isCurrentSelected = selectedQuickIsAudio && selectedQuickOption?.formatId == opt.formatId
             radio.isChecked = isCurrentSelected
@@ -1199,7 +1211,7 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
 
             iconView.setImageResource(R.drawable.ic_video)
             labelText.text = opt.label
-            sizeText.text = if (opt.estimatedBytes > 0) formatBytes(opt.estimatedBytes) else "--"
+            sizeText.text = if (opt.estimatedBytes > 0) formatBytes(opt.estimatedBytes) else getString(R.string.quick_size_unknown)
 
             val isCurrentSelected = !selectedQuickIsAudio && (
                 selectedQuickOption?.formatId == opt.formatId ||
@@ -1232,12 +1244,25 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
     }
 
     private fun updateCardHighlight(card: com.google.android.material.card.MaterialCardView, isSelected: Boolean) {
+        // Colours come from the active theme so the sheet looks right in light and dark mode.
         if (isSelected) {
-            card.strokeColor = ContextCompat.getColor(requireContext(), R.color.mwyd_theme_dark_primary)
-            card.setCardBackgroundColor(ContextCompat.getColor(requireContext(), R.color.mwyd_theme_dark_surfaceVariant))
+            card.strokeColor = MaterialColors.getColor(card, com.google.android.material.R.attr.colorPrimary)
+            card.setCardBackgroundColor(MaterialColors.getColor(card, com.google.android.material.R.attr.colorPrimaryContainer).let {
+                androidx.core.graphics.ColorUtils.setAlphaComponent(it, 0x66)
+            })
         } else {
             card.strokeColor = android.graphics.Color.TRANSPARENT
-            card.setCardBackgroundColor(android.graphics.Color.TRANSPARENT)
+            card.setCardBackgroundColor(MaterialColors.getColor(card, com.google.android.material.R.attr.colorSurfaceContainerHigh))
+        }
+    }
+
+    private fun setQuickChipActive(chip: com.google.android.material.card.MaterialCardView, active: Boolean) {
+        if (active) {
+            chip.setCardBackgroundColor(MaterialColors.getColor(chip, com.google.android.material.R.attr.colorSecondaryContainer))
+            chip.strokeColor = MaterialColors.getColor(chip, com.google.android.material.R.attr.colorSecondary)
+        } else {
+            chip.setCardBackgroundColor(MaterialColors.getColor(chip, com.google.android.material.R.attr.colorSurfaceContainerLow))
+            chip.strokeColor = MaterialColors.getColor(chip, com.google.android.material.R.attr.colorOutlineVariant)
         }
     }
 
@@ -1255,6 +1280,9 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
         val moreOptionsBtn = view.findViewById<View>(R.id.quick_more_options)
         val moreText = view.findViewById<TextView>(R.id.quick_more_text)
         val moreArrow = view.findViewById<ImageView>(R.id.quick_more_arrow)
+
+        val thumbView = view.findViewById<ImageView>(R.id.quick_thumb)
+        thumbView?.loadThumbnail(false, result.thumb)
 
         titleView.text = result.title.ifBlank { result.url }
         val parts = mutableListOf<String>()
@@ -1283,6 +1311,7 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
 
                 if (fresh != null) {
                     result = fresh
+                    if (fresh.thumb.isNotBlank()) thumbView?.loadThumbnail(false, fresh.thumb)
                     titleView.text = fresh.title.ifBlank { fresh.url }
                     val p = mutableListOf<String>()
                     if (fresh.author.isNotBlank()) p.add(fresh.author)
@@ -1364,11 +1393,11 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
                     override fun onChangeCut(list: List<String>) {
                         quickCuts = list
                         if (quickCuts.isNotEmpty()) {
-                            cutText?.text = "محدد (${quickCuts.size})"
-                            cutBtn.setCardBackgroundColor(ContextCompat.getColor(requireContext(), R.color.mwyd_theme_dark_primaryContainer))
+                            cutText?.text = getString(R.string.quick_cut_selected, quickCuts.size)
+                            setQuickChipActive(cutBtn, true)
                         } else {
-                            cutText?.text = "القص"
-                            cutBtn.setCardBackgroundColor(ContextCompat.getColor(requireContext(), R.color.mwyd_theme_dark_surfaceVariant))
+                            cutText?.text = getString(R.string.quick_cut)
+                            setQuickChipActive(cutBtn, false)
                         }
                     }
                 }
@@ -1390,8 +1419,8 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
                 }
                 quickSubsLanguages = targetLang
                 quickSubsEnabled = true
-                subsText?.text = "الترجمة ($targetLang)"
-                subsBtn.setCardBackgroundColor(ContextCompat.getColor(requireContext(), R.color.mwyd_theme_dark_primaryContainer))
+                subsText?.text = getString(R.string.quick_subtitles_selected, targetLang)
+                setQuickChipActive(subsBtn, true)
             }
         }
 
@@ -1409,8 +1438,8 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
                         val matched = audioFormats.find { it.lang == selectedLang }
                         quickSelectedAudioFormat = matched?.format_id
                         quickSelectedAudioLanguage = selectedLang
-                        dubbingText?.text = "صوت: $selectedLang"
-                        dubbingBtn.setCardBackgroundColor(ContextCompat.getColor(requireContext(), R.color.mwyd_theme_dark_primaryContainer))
+                        dubbingText?.text = getString(R.string.quick_audio_track_selected, selectedLang)
+                        setQuickChipActive(dubbingBtn, true)
                     }
                     .show()
             } else {
@@ -1418,8 +1447,22 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
             }
         }
 
-        downloadBtn.setOnClickListener {
+        // MP3 / M4A for audio downloads, remembered for next time
+        val audioFormatGroup = view.findViewById<com.google.android.material.button.MaterialButtonToggleGroup>(R.id.quick_audio_format_group)
+        quickAudioContainer = sharedPreferences.getString("mwyd_quick_audio_format", null)
+            ?: (if (sharedPreferences.getString("audio_format", "") == "mp3") "mp3" else "m4a")
+        audioFormatGroup?.check(if (quickAudioContainer == "mp3") R.id.quick_audio_mp3 else R.id.quick_audio_m4a)
+        audioFormatGroup?.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            quickAudioContainer = if (checkedId == R.id.quick_audio_mp3) "mp3" else "m4a"
+            sharedPreferences.edit().putString("mwyd_quick_audio_format", quickAudioContainer).apply()
+        }
+
+        val laterBtn = view.findViewById<MaterialButton>(R.id.quick_later_btn)
+
+        fun queueQuick(startTime: Long, onlyOnWifi: Boolean, confirmation: String?) {
             downloadBtn.isEnabled = false
+            laterBtn?.isEnabled = false
             val chosenType = if (selectedQuickIsAudio) DownloadType.audio else DownloadType.video
             val chosenOption = selectedQuickOption
 
@@ -1433,8 +1476,16 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
                     chosenType,
                     chosenOption
                 )
+                if (startTime > 0L) {
+                    finalItem.downloadStartTime = startTime
+                    finalItem.status = DownloadRepository.Status.Scheduled.toString()
+                }
+                finalItem.videoPreferences.onlyOnWifi = onlyOnWifi
                 val res = downloadViewModel.queueDownloads(listOf(finalItem), ignoreDuplicates = ignoreDuplicates)
                 withContext(Dispatchers.Main) {
+                    if (confirmation != null) {
+                        Toast.makeText(App.instance, confirmation, Toast.LENGTH_LONG).show()
+                    }
                     if (res.duplicateDownloadIDs.isNotEmpty() && !ignoreDuplicates) {
                         handleDuplicatesAndDismiss(res.duplicateDownloadIDs)
                     } else {
@@ -1444,13 +1495,56 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
             }
         }
 
+        downloadBtn.setOnClickListener {
+            queueQuick(0L, false, null)
+        }
+
+        // Later: tonight, when on Wi-Fi, or at a chosen time
+        laterBtn?.setOnClickListener {
+            val tonight = java.util.Calendar.getInstance().apply {
+                set(java.util.Calendar.HOUR_OF_DAY, 2)
+                set(java.util.Calendar.MINUTE, 0)
+                set(java.util.Calendar.SECOND, 0)
+                set(java.util.Calendar.MILLISECOND, 0)
+                if (timeInMillis <= System.currentTimeMillis() + 60_000L) add(java.util.Calendar.DAY_OF_MONTH, 1)
+            }
+            val timeFormat = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+            val dateTimeFormat = java.text.SimpleDateFormat(
+                android.text.format.DateFormat.getBestDateTimePattern(java.util.Locale.getDefault(), "EEEdMMMHHmm"),
+                java.util.Locale.getDefault()
+            )
+            val options = arrayOf(
+                getString(R.string.quick_later_tonight, timeFormat.format(tonight.time)),
+                getString(R.string.quick_later_wifi),
+                getString(R.string.quick_later_pick)
+            )
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.quick_later_title)
+                .setItems(options) { _, which ->
+                    when (which) {
+                        0 -> queueQuick(tonight.timeInMillis, false,
+                            getString(R.string.quick_later_scheduled, dateTimeFormat.format(tonight.time)))
+                        1 -> queueQuick(0L, true, getString(R.string.quick_later_wifi_queued))
+                        2 -> UiUtil.showDatePicker(parentFragmentManager, sharedPreferences) { chosen ->
+                            if (chosen.timeInMillis <= System.currentTimeMillis()) {
+                                queueQuick(0L, false, null)
+                            } else {
+                                queueQuick(chosen.timeInMillis, false,
+                                    getString(R.string.quick_later_scheduled, dateTimeFormat.format(chosen.time)))
+                            }
+                        }
+                    }
+                }
+                .show()
+        }
+
         moreOptionsBtn.setOnClickListener {
             showAllQuickFormats = !showAllQuickFormats
             if (showAllQuickFormats) {
-                moreText?.text = "عرض خيارات أقل"
-                moreArrow?.rotation = 90f
+                moreText?.text = getString(R.string.quick_fewer_formats)
+                moreArrow?.rotation = 180f
             } else {
-                moreText?.text = "المزيد من التنسيقات"
+                moreText?.text = getString(R.string.quick_more_formats)
                 moreArrow?.rotation = 0f
             }
             refreshQuickRadioGroups(audioContainer, videoContainer, loadingBar, downloadBtn)
@@ -1463,7 +1557,7 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
         chosenOption: QuickQualityOption?
     ): DownloadItem {
         val container = if (selectedType == DownloadType.audio) {
-            sharedPreferences.getString("audio_format", "m4a") ?: "m4a"
+            quickAudioContainer
         } else {
             sharedPreferences.getString("video_format", "mp4") ?: "mp4"
         }
@@ -1473,6 +1567,10 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
         // Always automatically embed thumbnail
         updated.videoPreferences.embedThumbnail = true
         updated.audioPreferences.embedThumb = true
+        // MP3: highest-quality VBR (V0) instead of yt-dlp's default
+        if (selectedType == DownloadType.audio && container == "mp3" && updated.audioPreferences.bitrate.isBlank()) {
+            updated.audioPreferences.bitrate = "0"
+        }
 
         // Apply cut sections if specified
         if (quickCuts.isNotEmpty()) {

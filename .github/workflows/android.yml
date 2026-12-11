@@ -28,14 +28,26 @@ jobs:
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
 
-    - name: Build Debug APK
-      run: ./gradlew assembleDebug --no-daemon
+    # No release key is set up yet, so the release is signed with a debug key made on this
+    # runner (the same kind of key the earlier debug builds used).
+    - name: Create debug signing key
+      run: |
+        KS="$HOME/.config/.android/debug.keystore"
+        mkdir -p "$(dirname "$KS")"
+        [ -f "$KS" ] || keytool -genkeypair -v -keystore "$KS" -storepass android -alias androiddebugkey \
+          -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+
+    - name: Build Release APK
+      run: ./gradlew assembleGithubRelease --no-daemon
 
     - name: Find Built APK
       run: |
-        APK_PATH=$(find app/build/outputs/apk/ -name "*.apk" | head -n 1)
+        APK_PATH=$(find app/build/outputs/apk/github/release -name "*.apk" | head -n 1)
         echo "Found APK: $APK_PATH"
         echo "APK_PATH=$APK_PATH" >> $GITHUB_ENV
+        VERSION=$(basename "$APK_PATH" | sed -E 's/^MWYD-(.*)-github-release\.apk$/\1/')
+        case "$VERSION" in *.apk|"") echo "Could not read the version from $APK_PATH"; exit 1;; esac
+        echo "VERSION=$VERSION" >> $GITHUB_ENV
 
     - name: Upload Artifact Build
       uses: actions/upload-artifact@v4
@@ -44,3 +56,19 @@ jobs:
         path: ${{ env.APK_PATH }}
         if-no-files-found: error
         retention-days: 7
+
+    - name: Publish GitHub Release
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        GH_REPO: ${{ github.repository }}
+      run: |
+        cp "$APK_PATH" "MWYD-$VERSION.apk"
+        if gh release view "v$VERSION" >/dev/null 2>&1; then
+          gh release upload "v$VERSION" "MWYD-$VERSION.apk" --clobber
+        else
+          gh release create "v$VERSION" "MWYD-$VERSION.apk" \
+            --target "$GITHUB_SHA" \
+            --title "MWYD $VERSION" \
+            --notes-file .github/release-notes.md
+        fi
