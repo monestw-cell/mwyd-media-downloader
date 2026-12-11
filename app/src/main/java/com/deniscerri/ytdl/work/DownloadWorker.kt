@@ -148,8 +148,14 @@ class DownloadWorker(
             PendingIntent.FLAG_IMMUTABLE
         )
 
-        queuedItems.collectLatest { items ->
+        val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        queuedItems.collectLatest { allItems ->
             if (this@DownloadWorker.isStopped) return@collectLatest
+
+            // downloads marked "only on Wi-Fi" wait while the phone is on mobile data
+            val onMetered = runCatching { connectivityManager.isActiveNetworkMetered }.getOrDefault(true)
+            val waitingForWifi = if (onMetered) allItems.filter { it.videoPreferences.onlyOnWifi } else emptyList()
+            val items = if (waitingForWifi.isEmpty()) allItems else allItems.filter { !it.videoPreferences.onlyOnWifi }
 
             val activeDownloads = dao.getActiveDownloadsList()
             activeDownloads.forEach {
@@ -161,6 +167,9 @@ class DownloadWorker(
             val running = synchronized(runningYTDLInstances) { ArrayList(runningYTDLInstances) }
             val useScheduler = sharedPreferences.getBoolean("use_scheduler", false)
             if (items.isEmpty() && running.isEmpty()) {
+                if (waitingForWifi.isNotEmpty()) {
+                    DownloadRepository.startWifiOnlyWorker(context, waitingForWifi.map { it.id })
+                }
                 WorkManager.getInstance(context).cancelWorkById(this@DownloadWorker.id)
                 return@collectLatest
             }

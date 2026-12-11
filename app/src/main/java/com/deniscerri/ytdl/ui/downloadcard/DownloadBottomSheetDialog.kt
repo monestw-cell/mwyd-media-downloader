@@ -36,6 +36,7 @@ import android.widget.ArrayAdapter
 import android.widget.ProgressBar
 import android.widget.RadioButton
 import android.widget.RadioGroup
+import com.deniscerri.ytdl.App
 import com.deniscerri.ytdl.R
 import com.deniscerri.ytdl.database.enums.DownloadType
 import com.deniscerri.ytdl.database.models.DownloadItem
@@ -106,6 +107,7 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
     private var quickSubsLanguages: String = "ar"
     private var quickSelectedAudioFormat: String? = null
     private var quickSelectedAudioLanguage: String? = null
+    private var quickAudioContainer: String = "m4a"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -1444,8 +1446,22 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
             }
         }
 
-        downloadBtn.setOnClickListener {
+        // MP3 / M4A for audio downloads, remembered for next time
+        val audioFormatGroup = view.findViewById<com.google.android.material.button.MaterialButtonToggleGroup>(R.id.quick_audio_format_group)
+        quickAudioContainer = sharedPreferences.getString("mwyd_quick_audio_format", null)
+            ?: (if (sharedPreferences.getString("audio_format", "") == "mp3") "mp3" else "m4a")
+        audioFormatGroup?.check(if (quickAudioContainer == "mp3") R.id.quick_audio_mp3 else R.id.quick_audio_m4a)
+        audioFormatGroup?.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            quickAudioContainer = if (checkedId == R.id.quick_audio_mp3) "mp3" else "m4a"
+            sharedPreferences.edit().putString("mwyd_quick_audio_format", quickAudioContainer).apply()
+        }
+
+        val laterBtn = view.findViewById<MaterialButton>(R.id.quick_later_btn)
+
+        fun queueQuick(startTime: Long, onlyOnWifi: Boolean, confirmation: String?) {
             downloadBtn.isEnabled = false
+            laterBtn?.isEnabled = false
             val chosenType = if (selectedQuickIsAudio) DownloadType.audio else DownloadType.video
             val chosenOption = selectedQuickOption
 
@@ -1459,8 +1475,16 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
                     chosenType,
                     chosenOption
                 )
+                if (startTime > 0L) {
+                    finalItem.downloadStartTime = startTime
+                    finalItem.status = DownloadRepository.Status.Scheduled.toString()
+                }
+                finalItem.videoPreferences.onlyOnWifi = onlyOnWifi
                 val res = downloadViewModel.queueDownloads(listOf(finalItem), ignoreDuplicates = ignoreDuplicates)
                 withContext(Dispatchers.Main) {
+                    if (confirmation != null) {
+                        Toast.makeText(App.instance, confirmation, Toast.LENGTH_LONG).show()
+                    }
                     if (res.duplicateDownloadIDs.isNotEmpty() && !ignoreDuplicates) {
                         handleDuplicatesAndDismiss(res.duplicateDownloadIDs)
                     } else {
@@ -1468,6 +1492,49 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
                     }
                 }
             }
+        }
+
+        downloadBtn.setOnClickListener {
+            queueQuick(0L, false, null)
+        }
+
+        // Later: tonight, when on Wi-Fi, or at a chosen time
+        laterBtn?.setOnClickListener {
+            val tonight = java.util.Calendar.getInstance().apply {
+                set(java.util.Calendar.HOUR_OF_DAY, 2)
+                set(java.util.Calendar.MINUTE, 0)
+                set(java.util.Calendar.SECOND, 0)
+                set(java.util.Calendar.MILLISECOND, 0)
+                if (timeInMillis <= System.currentTimeMillis() + 60_000L) add(java.util.Calendar.DAY_OF_MONTH, 1)
+            }
+            val timeFormat = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+            val dateTimeFormat = java.text.SimpleDateFormat(
+                android.text.format.DateFormat.getBestDateTimePattern(java.util.Locale.getDefault(), "EEEdMMMHHmm"),
+                java.util.Locale.getDefault()
+            )
+            val options = arrayOf(
+                getString(R.string.quick_later_tonight, timeFormat.format(tonight.time)),
+                getString(R.string.quick_later_wifi),
+                getString(R.string.quick_later_pick)
+            )
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.quick_later_title)
+                .setItems(options) { _, which ->
+                    when (which) {
+                        0 -> queueQuick(tonight.timeInMillis, false,
+                            getString(R.string.quick_later_scheduled, dateTimeFormat.format(tonight.time)))
+                        1 -> queueQuick(0L, true, getString(R.string.quick_later_wifi_queued))
+                        2 -> UiUtil.showDatePicker(parentFragmentManager, sharedPreferences) { chosen ->
+                            if (chosen.timeInMillis <= System.currentTimeMillis()) {
+                                queueQuick(0L, false, null)
+                            } else {
+                                queueQuick(chosen.timeInMillis, false,
+                                    getString(R.string.quick_later_scheduled, dateTimeFormat.format(chosen.time)))
+                            }
+                        }
+                    }
+                }
+                .show()
         }
 
         moreOptionsBtn.setOnClickListener {
@@ -1489,7 +1556,7 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
         chosenOption: QuickQualityOption?
     ): DownloadItem {
         val container = if (selectedType == DownloadType.audio) {
-            sharedPreferences.getString("audio_format", "m4a") ?: "m4a"
+            quickAudioContainer
         } else {
             sharedPreferences.getString("video_format", "mp4") ?: "mp4"
         }
@@ -1499,6 +1566,10 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
         // Always automatically embed thumbnail
         updated.videoPreferences.embedThumbnail = true
         updated.audioPreferences.embedThumb = true
+        // MP3: highest-quality VBR (V0) instead of yt-dlp's default
+        if (selectedType == DownloadType.audio && container == "mp3" && updated.audioPreferences.bitrate.isBlank()) {
+            updated.audioPreferences.bitrate = "0"
+        }
 
         // Apply cut sections if specified
         if (quickCuts.isNotEmpty()) {

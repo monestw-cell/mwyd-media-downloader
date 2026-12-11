@@ -35,6 +35,7 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
     val statusFilter = MutableStateFlow(HistoryStatus.ALL)
     private val queryFilter = MutableStateFlow("")
     private val typeFilter = MutableStateFlow("")
+    val authorFilter = MutableStateFlow("")
 
     var filterCount : StateFlow<Int> = combine(
         websiteFilter,
@@ -57,6 +58,7 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
 
     var paginatedItems : Flow<PagingData<HistoryItem>>
     var websites : Flow<List<String>>
+    var channels : Flow<List<HistoryRepository.ChannelCount>>
     var totalCount = MutableStateFlow(0)
 
     data class HistoryFilters(
@@ -72,8 +74,9 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
         val dao = DBManager.getInstance(application).historyDao
         repository = HistoryRepository(dao)
         websites = repository.websites
+        channels = repository.channels
 
-        val filters = listOf(dao.getAllHistory(), sortOrder, sortType, websiteFilter, statusFilter, queryFilter, typeFilter)
+        val filters = listOf(dao.getAllHistory(), sortOrder, sortType, websiteFilter, statusFilter, queryFilter, typeFilter, authorFilter)
         paginatedItems = combine(filters) { f ->
             val sortOrder = f[1] as SORTING
             val sortType = f[2] as HistorySortType
@@ -81,11 +84,12 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
             val status = f[4] as HistoryStatus
             val query = f[5] as String
             val type = f[6] as String
+            val author = f[7] as String
 
             var pager = Pager(
                 config = PagingConfig(pageSize = 20, initialLoadSize = 20, prefetchDistance = 1),
                 pagingSourceFactory = {
-                    repository.getPaginatedSource(query, type, website, sortType, sortOrder)
+                    repository.getPaginatedSource(query, type, website, author, sortType, sortOrder)
                 }
             ).flow
 
@@ -112,7 +116,7 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
             }
 
             withContext(Dispatchers.IO) {
-                totalCount.value = repository.getFilteredIDs(query, type, website, sortType, sortOrder, status).count()
+                totalCount.value = repository.getFilteredIDs(query, type, website, author, sortType, sortOrder, status).count()
             }
 
             pager
@@ -134,6 +138,10 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
         websiteFilter.value = filter
     }
 
+    fun setAuthorFilter(author: String){
+        authorFilter.value = author
+    }
+
     fun setQueryFilter(filter: String){
         queryFilter.value = filter
     }
@@ -147,7 +155,7 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun getIDsBetweenTwoItems(firstID: Long, secondID: Long): List<Long> {
-        val ids = repository.getFilteredIDs(queryFilter.value, typeFilter.value, websiteFilter.value, sortType.value, sortOrder.value, statusFilter.value)
+        val ids = repository.getFilteredIDs(queryFilter.value, typeFilter.value, websiteFilter.value, authorFilter.value, sortType.value, sortOrder.value, statusFilter.value)
         val firstIndex = ids.indexOf(firstID)
         val secondIndex = ids.indexOf(secondID)
         return if (firstIndex > secondIndex) {
@@ -158,7 +166,7 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun getItemIDsNotPresentIn(not: List<Long>) : List<Long> {
-        val ids = repository.getFilteredIDs(queryFilter.value, typeFilter.value, websiteFilter.value, sortType.value, sortOrder.value, statusFilter.value)
+        val ids = repository.getFilteredIDs(queryFilter.value, typeFilter.value, websiteFilter.value, authorFilter.value, sortType.value, sortOrder.value, statusFilter.value)
         return ids.filter { !not.contains(it) }
     }
 

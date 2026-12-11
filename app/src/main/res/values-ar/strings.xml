@@ -584,6 +584,17 @@
     <string name="log_launch_warm">yt-dlp كان محمّل وجاهز بالخلفية، فبدأ فوراً</string>
     <string name="log_launch_unpacked">yt-dlp اشتغل من جديد من النسخة المفكوكة (النسخة الجاهزة بالخلفية لسا ما كانت شغّالة)</string>
     <string name="log_launch_zip">yt-dlp اشتغل من جديد من الملف المضغوط (النسخ الأسرع لسا عم تتجهّز)</string>
+    <string name="quick_later">لاحقاً</string>
+    <string name="quick_later_title">نزّل لاحقاً</string>
+    <string name="quick_later_tonight">الليلة الساعة %1$s</string>
+    <string name="quick_later_wifi">لما أكون على Wi-Fi</string>
+    <string name="quick_later_pick">اختار وقت…</string>
+    <string name="quick_later_scheduled">رح ينزل %1$s</string>
+    <string name="quick_later_wifi_queued">رح ينزل أول ما تتصل بالـ Wi-Fi</string>
+    <string name="library_channels">القنوات</string>
+    <string name="library_all_channels">كل القنوات</string>
+    <string name="library_channel_count">%1$s · %2$d</string>
+    <string name="library_no_channels">لسا ما في قنوات</string>
     <string name="log_launch_waited">التنزيل استنّى %1$s لحتى يجهز yt-dlp بالخلفية</string>
     <string name="log_step_first_output">أول رد من yt-dlp بعد %1$s</string>
     <string name="log_step_transfer_started">بدأ نقل الملف بعد %1$s</string>
