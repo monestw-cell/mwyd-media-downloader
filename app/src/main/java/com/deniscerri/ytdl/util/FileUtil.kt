@@ -132,7 +132,7 @@ object FileUtil {
                 var destFile: DocumentFile
                 try {
                     if (
-                        it.name.matches("(^config.*.\\.txt\$)|(rList)|(.*.part-Frag.*)|(.*.live_chat)|(.*.ytdl)".toRegex())
+                        it.name.matches("(^config.*.\\.txt\$)|(rList)|(.*.part-Frag.*)|(.*\\.part)|(.*\\.temp\\.[^.]+)|(.*.live_chat)|(.*.ytdl)".toRegex())
                         || it.length() == 0L
                         ){
                         return@forEach

@@ -611,7 +611,10 @@
     <string name="log_step_saved_took">الحفظ بالمجلد أخذ %1$s</string>
     <string name="log_step_stalled_start">yt-dlp ما رد خلال %1$s، فانوقف</string>
     <string name="log_step_stalled_transfer">ما وصلت بيانات خلال %1$s، فانوقف التنزيل</string>
-    <string name="log_step_retry_plain">محاولة ثانية بالطريقة العادية: yt-dlp جديد بيقرأ معلومات الفيديو بنفسه وبينزّل جزء جزء</string>
+    <string name="log_step_retry_plain">محاولة ثانية بروابط جديدة، وكل ملف بينزل كقطعة وحدة</string>
+    <string name="log_step_retry_fresh_links">محاولة ثانية بروابط جديدة من يوتيوب</string>
+    <string name="log_step_links_refused">يوتيوب رفض روابط الفيديو المحفوظة (403)، فانوقف التنزيل</string>
+    <string name="download_stage_retrying">محاولة ثانية…</string>
     <string name="download_stalled_error">التنزيل علق مرتين (%1$s). تأكد من الاتصال وجرّب كمان مرة.</string>
     <string name="log_launch_waited">التنزيل استنّى %1$s لحتى يجهز yt-dlp بالخلفية</string>
     <string name="log_step_first_output">أول رد من yt-dlp بعد %1$s</string>

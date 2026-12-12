@@ -404,17 +404,28 @@ class DownloadWorker(
                         }
 
                         // First try: the fast way (warm yt-dlp, links from the sheet, parts in parallel).
-                        // If that gets stuck, stop it and try once more the plain way, which doesn't depend
-                        // on any of those shortcuts. If that gets stuck too, fail with a clear message.
+                        // If YouTube refuses the links from the sheet, or the run gets stuck, stop it and try
+                        // again with links read fresh. That run still finishes the file the fast way; after
+                        // a stall it also fetches each file in one piece. If YouTube refuses the fresh links
+                        // in parts too, one more try fetches each file in one piece. If the retry gets stuck,
+                        // fail with a clear message.
                         var attempt = 0
+                        var retryWarm = true
+                        var retryNoSplit = false
                         val response = run {
                             while (true) {
                                 val firstOutput = java.util.concurrent.atomic.AtomicBoolean(false)
+                                val splitThisRun = !(attempt > 0 && retryNoSplit)
                                 val transferStarted = java.util.concurrent.atomic.AtomicBoolean(false)
                                 val combinedProgress = CombinedProgress(
                                     downloadItem.allFormats.filter { f -> f.filesize > 0 }.associate { f -> f.format_id to f.filesize }
                                 )
                                 val stuckFor = java.util.concurrent.atomic.AtomicReference<String?>(null)
+                                val stuckPhase = java.util.concurrent.atomic.AtomicReference<StallWatchdog.Phase?>(null)
+                                // "HTTP Error 403" on every part before a single byte: the links are refused
+                                val refused = java.util.concurrent.atomic.AtomicInteger(0)
+                                val gotData = java.util.concurrent.atomic.AtomicBoolean(false)
+                                val linksRefused = java.util.concurrent.atomic.AtomicBoolean(false)
                                 val watchdog = StallWatchdog(
                                     startSilenceMs = if (attempt == 0) 75_000L else 150_000L,
                                     transferSilenceMs = 90_000L,
@@ -431,6 +442,7 @@ class DownloadWorker(
                                     onStall = { phase, quietMs ->
                                         val wait = StallWatchdog.seconds(quietMs)
                                         stuckFor.set(wait)
+                                        stuckPhase.set(phase)
                                         noteStep(resources.getString(
                                             if (phase == StallWatchdog.Phase.STARTING) R.string.log_step_stalled_start else R.string.log_step_stalled_transfer,
                                             wait
@@ -446,7 +458,9 @@ class DownloadWorker(
                                         processId = downloadItem.id.toString(),
                                         redirectErrorStream = true,
                                         usingCacheDir = true,
-                                        allowWarm = attempt == 0,
+                                        allowWarm = attempt == 0 || retryWarm,
+                                        patched = true,
+                                        noSplit = !splitThisRun,
                                         onLaunch = { mode, waitedMs ->
                                             if (waitedMs >= 100) {
                                                 noteStep(resources.getString(R.string.log_launch_waited, String.format(Locale.US, "%.1fs", waitedMs / 1000.0)))
@@ -472,6 +486,12 @@ class DownloadWorker(
 
                                         // video and audio count as one download from 0 to 100%
                                         val (progress, fedLine) = combinedProgress.feed(rawProgress, rawLine)
+                                        if (isProgressLine && progress > 0f) gotData.set(true)
+                                        if (splitThisRun && !gotData.get() && line.contains("HTTP Error 403") &&
+                                            refused.incrementAndGet() >= REFUSED_LINKS_LIMIT && linksRefused.compareAndSet(false, true)) {
+                                            noteStep(resources.getString(R.string.log_step_links_refused))
+                                            RuntimeManager.getInstance().killStuckProcess(downloadItem.id.toString())
+                                        }
                                         watchdog.onLine(line, isProgressLine, progress)
                                         lastShownProgress = progress.toInt()
                                         val lineAt = System.currentTimeMillis()
@@ -511,20 +531,30 @@ class DownloadWorker(
                                     }
                                 } catch (e: Throwable) {
                                     val stuck = stuckFor.get()
-                                    if (stuck == null || e is RuntimeManager.CanceledException) throw e
-                                    if (attempt > 0) throw IllegalStateException(resources.getString(R.string.download_stalled_error, stuck), e)
+                                    val refusedLinks = linksRefused.get()
+                                    if ((stuck == null && !refusedLinks) || e is RuntimeManager.CanceledException) throw e
+                                    val canRetry = attempt == 0 || (refusedLinks && splitThisRun)
+                                    if (!canRetry) throw IllegalStateException(resources.getString(R.string.download_stalled_error, stuck ?: "403"), e)
+                                    // Fresh links (not the ones from the sheet). The always-ready yt-dlp is skipped
+                                    // only when it never said anything; after a stall, each file comes in one piece.
+                                    retryWarm = !(stuckPhase.get() == StallWatchdog.Phase.STARTING && !firstOutput.get())
+                                    // refused twice: the fresh links are fine whole but not in parts
+                                    retryNoSplit = !refusedLinks || attempt > 0
                                     attempt++
-                                    // the plain way: no warm yt-dlp, no links from the sheet, no parallel parts
+                                    // what the stopped run left behind (half-downloaded parts) must not end up
+                                    // in the download folder
+                                    clearDir(tempFileDir)
+                                    stageDir?.let { d -> clearDir(d) }
                                     QuickInfoJson.delete(quickInfoJson)
                                     quickInfoJson = null
                                     val retryRequest = ytdlpUtil.buildYTDLRequest(downloadItem, null)
                                     request = retryRequest
                                     commandString = ytdlpUtil.parseYTDLRequestString(retryRequest)
-                                    noteStep(resources.getString(R.string.log_step_retry_plain))
+                                    noteStep(resources.getString(if (retryNoSplit) R.string.log_step_retry_plain else R.string.log_step_retry_fresh_links))
                                     synchronized(pendingLog) { pendingLog.append("Command:\n$commandString \n\n") }
                                     outputLines.append("\n")
                                     lastShownProgress = 0
-                                    showStage(resources.getString(R.string.log_step_retry_plain))
+                                    showStage(resources.getString(R.string.download_stage_retrying))
                                     if (logDownloads) flushLog()
                                     continue
                                 } finally {
@@ -922,6 +952,14 @@ class DownloadWorker(
 
 // "[Merger] Merging formats into ..." -> Merger
 private val ppTag = Regex("^\\[(\\w+)]")
+
+// this many "HTTP Error 403" before any data: YouTube won't serve the links read in the sheet
+private const val REFUSED_LINKS_LIMIT = 8
+
+/** Empties a download's own working folder (what a stopped run left behind). */
+private fun clearDir(dir: java.io.File) {
+    runCatching { dir.listFiles()?.forEach { it.deleteRecursively() } }
+}
 
 private fun seconds1(ms: Long): String = String.format(Locale.US, "%.1fs", ms / 1000.0)
 

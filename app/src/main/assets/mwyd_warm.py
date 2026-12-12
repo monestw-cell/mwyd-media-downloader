@@ -16,7 +16,13 @@ import sys
 import threading
 import urllib.parse
 
-entry, sock_path, ffmpeg_path = sys.argv[1], sys.argv[2], (sys.argv[3] if len(sys.argv) > 3 else '')
+# Also runs a single download without the server ("--once"), when the server isn't ready: that run then
+# gets the same faster download and finishing as a fork of the server.
+#   server:  mwyd_warm.py <yt-dlp entry> <socket> [ffmpeg]
+#   once:    mwyd_warm.py <yt-dlp entry> --once [--mwyd-no-split] <yt-dlp arguments...>
+ONCE = len(sys.argv) > 2 and sys.argv[2] == '--once'
+entry, sock_path = sys.argv[1], sys.argv[2]
+ffmpeg_path = '' if ONCE else (sys.argv[3] if len(sys.argv) > 3 else '')
 sys.path.insert(0, entry)
 parent_pid = os.getppid()
 
@@ -30,56 +36,58 @@ except Exception:
 import yt_dlp  # noqa: E402
 from yt_dlp import YoutubeDL  # noqa: E402
 
-for name in (
-    'yt_dlp.extractor.youtube', 'yt_dlp.extractor.generic',
-    'yt_dlp.networking._requests', 'yt_dlp.networking._urllib', 'yt_dlp.networking._websockets',
-    'yt_dlp.networking._curlcffi', 'yt_dlp.downloader.http', 'yt_dlp.downloader.fragment',
-    'yt_dlp.downloader.dash', 'yt_dlp.downloader.hls', 'yt_dlp.downloader.external',
-    'yt_dlp.postprocessor.ffmpeg', 'yt_dlp.postprocessor.embedthumbnail',
-    'yt_dlp.postprocessor.sponsorblock', 'yt_dlp.postprocessor.modify_chapters',
-    'yt_dlp.postprocessor.metadataparser', 'mutagen', 'certifi', 'ssl', 'sqlite3',
-):
-    try:
-        __import__(name)
-    except Exception:
-        pass
-
-if ffmpeg_path:
-    # yt-dlp asks ffmpeg and ffprobe for their versions on every run; ask once here and keep the answer
-    try:
-        from yt_dlp.postprocessor.ffmpeg import FFmpegPostProcessor
-        token = FFmpegPostProcessor._ffmpeg_location.set(ffmpeg_path)
+# Loading ahead only pays off in the server, where every fork reuses it.
+if not ONCE:
+    for name in (
+        'yt_dlp.extractor.youtube', 'yt_dlp.extractor.generic',
+        'yt_dlp.networking._requests', 'yt_dlp.networking._urllib', 'yt_dlp.networking._websockets',
+        'yt_dlp.networking._curlcffi', 'yt_dlp.downloader.http', 'yt_dlp.downloader.fragment',
+        'yt_dlp.downloader.dash', 'yt_dlp.downloader.hls', 'yt_dlp.downloader.external',
+        'yt_dlp.postprocessor.ffmpeg', 'yt_dlp.postprocessor.embedthumbnail',
+        'yt_dlp.postprocessor.sponsorblock', 'yt_dlp.postprocessor.modify_chapters',
+        'yt_dlp.postprocessor.metadataparser', 'mutagen', 'certifi', 'ssl', 'sqlite3',
+    ):
         try:
-            pp = FFmpegPostProcessor()
-            pp._get_ffmpeg_version('ffmpeg')
-            pp._get_ffmpeg_version('ffprobe')
-        finally:
-            FFmpegPostProcessor._ffmpeg_location.reset(token)
-    except Exception:
-        pass
+            __import__(name)
+        except Exception:
+            pass
 
-# Do the parts of a download that don't touch the network once, here: reading the options, building
-# the list of sites, setting up the post-processors. Every fork then finds that work done (patterns
-# compiled, classes loaded) instead of redoing it.
-try:
-    from yt_dlp.extractor import gen_extractor_classes
-    list(gen_extractor_classes())
-    warm_args = [
-        '--ignore-config', '--newline', '--no-warnings', '-N', '3', '--continue', '--no-mtime',
-        '--no-cache-dir', '--sponsorblock-mark', 'all', '--embed-chapters', '--merge-output-format', 'mp4',
-        '--convert-thumbnails', 'jpg', '-S', 'res:720', '-f', 'bv*[height<=720]+ba/b',
-        '--embed-subs', '--sub-format', 'srt/best', '--sub-langs', 'ar,en',
-        '-o', '%(uploader).30B - %(title).170B.%(ext)s',
-        '--replace-in-metadata', 'title', '^.*$', 'x', '--parse-metadata', '%(title)s:%(meta_title)s',
-        '--parse-metadata', '%(uploader)s:%(artist)s', '--embed-metadata', '--embed-thumbnail',
-        '-x', '--audio-format', 'mp3', '--keep-video',
-    ]
     if ffmpeg_path:
-        warm_args += ['--ffmpeg-location', ffmpeg_path]
-    with YoutubeDL(yt_dlp.parse_options(warm_args).ydl_opts):
+        # yt-dlp asks ffmpeg and ffprobe for their versions on every run; ask once here and keep the answer
+        try:
+            from yt_dlp.postprocessor.ffmpeg import FFmpegPostProcessor
+            token = FFmpegPostProcessor._ffmpeg_location.set(ffmpeg_path)
+            try:
+                pp = FFmpegPostProcessor()
+                pp._get_ffmpeg_version('ffmpeg')
+                pp._get_ffmpeg_version('ffprobe')
+            finally:
+                FFmpegPostProcessor._ffmpeg_location.reset(token)
+        except Exception:
+            pass
+
+    # Do the parts of a download that don't touch the network once, here: reading the options, building
+    # the list of sites, setting up the post-processors. Every fork then finds that work done (patterns
+    # compiled, classes loaded) instead of redoing it.
+    try:
+        from yt_dlp.extractor import gen_extractor_classes
+        list(gen_extractor_classes())
+        warm_args = [
+            '--ignore-config', '--newline', '--no-warnings', '-N', '3', '--continue', '--no-mtime',
+            '--no-cache-dir', '--sponsorblock-mark', 'all', '--embed-chapters', '--merge-output-format', 'mp4',
+            '--convert-thumbnails', 'jpg', '-S', 'res:720', '-f', 'bv*[height<=720]+ba/b',
+            '--embed-subs', '--sub-format', 'srt/best', '--sub-langs', 'ar,en',
+            '-o', '%(uploader).30B - %(title).170B.%(ext)s',
+            '--replace-in-metadata', 'title', '^.*$', 'x', '--parse-metadata', '%(title)s:%(meta_title)s',
+            '--parse-metadata', '%(uploader)s:%(artist)s', '--embed-metadata', '--embed-thumbnail',
+            '-x', '--audio-format', 'mp3', '--keep-video',
+        ]
+        if ffmpeg_path:
+            warm_args += ['--ffmpeg-location', ffmpeg_path]
+        with YoutubeDL(yt_dlp.parse_options(warm_args).ydl_opts):
+            pass
+    except BaseException:
         pass
-except BaseException:
-    pass
 
 
 # ---------------------------------------------------------------------------------------------
@@ -129,7 +137,7 @@ def split_into_ranges(ydl, info):
     ranges at once and, for a video and an audio file, both files at the same time."""
     params = ydl.params
     ranges = params.get('download_ranges')
-    if (params.get('external_downloader') or params.get('test')
+    if (os.environ.get('MWYD_NO_SPLIT') == '1' or params.get('external_downloader') or params.get('test')
             or getattr(ranges, 'chapters', None) or getattr(ranges, 'ranges', None)
             or getattr(ranges, 'from_info', False) or (ranges is not None and not hasattr(ranges, 'ranges'))
             or info.get('section_start') is not None or info.get('section_end') is not None
@@ -462,6 +470,21 @@ FFmpegMetadataPP.run = _metadata_run
 
 
 # ---------------------------------------------------------------------------------------------
+# One download, no server.
+# ---------------------------------------------------------------------------------------------
+NO_SPLIT_FLAG = '--mwyd-no-split'
+
+if ONCE:
+    sys.argv[0] = 'yt-dlp'
+    once_args = sys.argv[3:]
+    if once_args and once_args[0] == NO_SPLIT_FLAG:
+        os.environ['MWYD_NO_SPLIT'] = '1'
+        once_args = once_args[1:]
+    yt_dlp.main(once_args)
+    sys.exit(0)
+
+
+# ---------------------------------------------------------------------------------------------
 # The server.
 # ---------------------------------------------------------------------------------------------
 signal.signal(signal.SIGCHLD, signal.SIG_IGN)  # finished jobs are reaped by the kernel
@@ -496,6 +519,8 @@ def run_job(conn, request, fds):
         for fd in set(fds + [null]):
             if fd > 2:
                 os.close(fd)
+        if request.get('nosplit'):
+            os.environ['MWYD_NO_SPLIT'] = '1'  # this fork only
         try:
             yt_dlp.main(request['args'])
             code = 0

@@ -617,7 +617,10 @@
     <string name="log_step_saved_took">Saving to the folder took %1$s</string>
     <string name="log_step_stalled_start">yt-dlp gave no answer for %1$s, so it was stopped</string>
     <string name="log_step_stalled_transfer">No data arrived for %1$s, so the download was stopped</string>
-    <string name="log_step_retry_plain">Trying again the plain way: a fresh yt-dlp that reads the video info itself and downloads one part at a time</string>
+    <string name="log_step_retry_plain">Trying again with fresh links, fetching each file in one piece</string>
+    <string name="log_step_retry_fresh_links">Trying again with links read fresh from YouTube</string>
+    <string name="log_step_links_refused">YouTube refused the saved video links (HTTP 403), so the download was stopped</string>
+    <string name="download_stage_retrying">Trying again…</string>
     <string name="download_stalled_error">The download got stuck twice (%1$s). Check the connection and try again.</string>
     <string name="log_launch_waited">Waited %1$s for the always-ready yt-dlp to finish loading</string>
     <string name="log_step_first_output">yt-dlp answered after %1$s</string>

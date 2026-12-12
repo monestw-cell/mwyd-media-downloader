@@ -493,6 +493,10 @@ object RuntimeManager {
         usingCacheDir: Boolean = false,
         onLaunch: ((String, Long) -> Unit)? = null,
         allowWarm: Boolean = true,
+        // a download: run it through the MWYD script even when the warm server isn't up, so it gets the
+        // same faster finishing (and, unless noSplit, the parallel parts)
+        patched: Boolean = false,
+        noSplit: Boolean = false,
         callback: ((Float, Long, String) -> Unit)? = null
     ) : ExecuteResponse {
         assertInit()
@@ -550,11 +554,17 @@ object RuntimeManager {
                 }
                 waitedMs = System.currentTimeMillis() - waitStart
             }
-            if (WarmYtdlp.isReadyFor(signature)) WarmYtdlp.launch(args, redirectErrorStream) else null
+            if (WarmYtdlp.isReadyFor(signature)) WarmYtdlp.launch(args, redirectErrorStream, noSplit) else null
         }
 
         val entryPoint = if (selfUpdate) ytdlpPath!! else ytdlpEntryPoint()
-        val fullCommand = mutableListOf<String>(pythonLocation.executable.absolutePath, entryPoint.absolutePath) + args
+        val script = if (patched && !selfUpdate) WarmYtdlp.script()?.takeIf { it.isFile } else null
+        val fullCommand = if (script != null) {
+            listOf(pythonLocation.executable.absolutePath, "-u", script.absolutePath, entryPoint.absolutePath, "--once") +
+                (if (noSplit) listOf("--mwyd-no-split") else emptyList()) + args
+        } else {
+            mutableListOf<String>(pythonLocation.executable.absolutePath, entryPoint.absolutePath) + args
+        }
 
         val processBuilder = ProcessBuilder(fullCommand).redirectErrorStream(redirectErrorStream)
         applyPythonEnvironment(processBuilder)
