@@ -157,7 +157,7 @@ class ActiveDownloadsFragment : Fragment(), ActiveDownloadAdapter.OnItemClickLis
                         try {
                             progressBar?.setProgressCompat(event.progress, true)
                             outputText?.text = event.output
-                            percentText?.text = "${event.progress}%"
+                            percentText?.text = if (event.progress > 0) "${event.progress}%" else ""
                         }catch (ignored: Exception) {}
                     }
                 }

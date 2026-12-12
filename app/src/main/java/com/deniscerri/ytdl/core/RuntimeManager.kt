@@ -446,6 +446,21 @@ object RuntimeManager {
         return false
     }
 
+    /**
+     * Stops a run that got stuck, but keeps it registered, so [execute] reports it as a failed run
+     * (which the caller can retry) and not as a pause or cancel by the user.
+     */
+    fun killStuckProcess(id: String) {
+        val p = idProcessMap[id] ?: return
+        if (p is WarmYtdlp.WarmProcess) {
+            p.destroy()
+            return
+        }
+        val pid = getProcessPid(p)
+        if (pid > 0) destroyChildProcesses(pid)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) p.destroyForcibly() else p.destroy()
+    }
+
     private fun getProcessPid(p: Process): Int {
         return try {
             val field = p.javaClass.getDeclaredField("pid")
@@ -477,6 +492,11 @@ object RuntimeManager {
         redirectErrorStream: Boolean = false,
         usingCacheDir: Boolean = false,
         onLaunch: ((String, Long) -> Unit)? = null,
+        allowWarm: Boolean = true,
+        // a download: run it through the MWYD script even when the warm server isn't up, so it gets the
+        // same faster finishing (and, unless noSplit, the parallel parts)
+        patched: Boolean = false,
+        noSplit: Boolean = false,
         callback: ((Float, Long, String) -> Unit)? = null
     ) : ExecuteResponse {
         assertInit()
@@ -519,7 +539,7 @@ object RuntimeManager {
         val selfUpdate = args.any { it == "-U" || it == "--update" || it == "--update-to" }
 
         var waitedMs = 0L
-        val warm = if (selfUpdate) null else {
+        val warm = if (selfUpdate || !allowWarm) null else {
             val signature = ytdlpSignature(ytdlpPath!!)
             if (!WarmYtdlp.isReadyFor(signature)) {
                 runCatching { ensureWarm() }
@@ -534,11 +554,17 @@ object RuntimeManager {
                 }
                 waitedMs = System.currentTimeMillis() - waitStart
             }
-            if (WarmYtdlp.isReadyFor(signature)) WarmYtdlp.launch(args, redirectErrorStream) else null
+            if (WarmYtdlp.isReadyFor(signature)) WarmYtdlp.launch(args, redirectErrorStream, noSplit) else null
         }
 
         val entryPoint = if (selfUpdate) ytdlpPath!! else ytdlpEntryPoint()
-        val fullCommand = mutableListOf<String>(pythonLocation.executable.absolutePath, entryPoint.absolutePath) + args
+        val script = if (patched && !selfUpdate) WarmYtdlp.script()?.takeIf { it.isFile } else null
+        val fullCommand = if (script != null) {
+            listOf(pythonLocation.executable.absolutePath, "-u", script.absolutePath, entryPoint.absolutePath, "--once") +
+                (if (noSplit) listOf("--mwyd-no-split") else emptyList()) + args
+        } else {
+            mutableListOf<String>(pythonLocation.executable.absolutePath, entryPoint.absolutePath) + args
+        }
 
         val processBuilder = ProcessBuilder(fullCommand).redirectErrorStream(redirectErrorStream)
         applyPythonEnvironment(processBuilder)

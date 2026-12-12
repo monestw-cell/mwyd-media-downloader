@@ -743,7 +743,10 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
 
         try {
             val response = RuntimeManager.getInstance().execute(request)
-            return response.out.replace(FileUtil.getCacheDownloadsPath(context) + "/${item.id}/", "").trim()
+            val stage = FileUtil.getStageDir(context, item)?.absolutePath
+            return response.out.replace(FileUtil.getCacheDownloadsPath(context) + "/${item.id}/", "")
+                .let { out -> if (stage != null) out.replace("$stage/", "") else out }
+                .trim()
         } catch (ex: Exception) {
             return ex.message ?: ""
         }
@@ -1673,7 +1676,15 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
                     request.addOption("--ppa", "CopyStream:$copyStream")
                 }
 
-                request.addOption("-P", downDir.absolutePath)
+                // the parts download into the cache; the finished video is written straight into the download
+                // folder (a hidden folder in it), so saving it at the end is a rename instead of a full copy
+                val stageDir = if (downDir.absolutePath.startsWith(FileUtil.getCacheDownloadsPath(context))) FileUtil.getStageDir(context, downloadItem) else null
+                if (stageDir != null) {
+                    request.addOption("-P", "home:${stageDir.absolutePath}")
+                    request.addOption("-P", "temp:${downDir.absolutePath}")
+                } else {
+                    request.addOption("-P", downDir.absolutePath)
+                }
 
                 if (downloadItem.videoPreferences.splitByChapters  && downloadItem.downloadSections.isBlank()){
                     request.addOption("--split-chapters")
