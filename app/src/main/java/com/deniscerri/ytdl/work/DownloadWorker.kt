@@ -14,7 +14,13 @@ import android.util.DisplayMetrics
 import android.util.Log
 import android.widget.Toast
 import androidx.preference.PreferenceManager
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -44,7 +50,9 @@ import com.deniscerri.ytdl.util.extractors.ytdlp.YTDLPUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -78,12 +86,60 @@ class DownloadWorker(
 
 
 
-    @OptIn(ExperimentalStdlibApi::class)
+    @OptIn(ExperimentalStdlibApi::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @SuppressLint("RestrictedApi")
     override suspend fun doWork(): Result {
-        val workManager = WorkManager.getInstance(context)
-        if (workManager.isRunning("download") || isStopped) return Result.Failure()
+        if (isStopped) return Result.Failure()
 
+        // One worker runs the queue at a time. Another one that starts meanwhile (resume, a scheduled
+        // start, Wi-Fi coming back) hands its items to the running one instead of giving up, so they
+        // aren't left waiting until the app is restarted.
+        val myPriority = (inputData.getLongArray("priority_item_ids") ?: longArrayOf()).toList()
+        val myContinue = inputData.getBoolean("continue_after_priority_ids", true)
+        val handedOver = synchronized(queueLock) {
+            val other = queueRunner
+            if (other != null && other !== this && !other.isStopped) {
+                pendingPriority.addAll(myPriority)
+                if (myContinue) pendingContinue = true
+                queueKick.value = queueKick.value + 1
+                true
+            } else {
+                queueRunner = this
+                false
+            }
+        }
+        if (handedOver) return Result.success()
+
+        try {
+            return runQueue()
+        } finally {
+            val leftOver = synchronized(queueLock) {
+                // if another worker runs the queue by now, what was handed over is its own
+                if (queueRunner !== this) return@synchronized null
+                queueRunner = null
+                val ids = pendingPriority.toList()
+                val cont = pendingContinue
+                pendingPriority.clear()
+                pendingContinue = false
+                if (ids.isEmpty() && !cont) null else ids to cont
+            }
+            // handed to this worker just as it was stopped: start them in a new one
+            leftOver?.let { (ids, cont) -> runCatching { enqueueQueueRunner(context, ids, cont) } }
+        }
+    }
+
+    /** True when the queue may stop here; false when another worker just handed over new items. */
+    private fun releaseQueue(): Boolean {
+        synchronized(queueLock) {
+            if (pendingPriority.isNotEmpty() || pendingContinue) return false
+            if (queueRunner === this) queueRunner = null
+            return true
+        }
+    }
+
+    @OptIn(ExperimentalStdlibApi::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @SuppressLint("RestrictedApi")
+    private suspend fun runQueue(): Result {
         setForegroundSafely()
 
         RuntimeManager.getInstance().init(context)
@@ -112,13 +168,27 @@ class DownloadWorker(
             }
         }
 
-        val time = System.currentTimeMillis() + 6000
-        val priorityItemIDs = (inputData.getLongArray("priority_item_ids") ?: longArrayOf()).toMutableList()
-        val continueAfterPriorityIds = inputData.getBoolean("continue_after_priority_ids", true)
-        val queuedItems = if (priorityItemIDs.isEmpty()) {
-            dao.getQueuedScheduledDownloadsUntil(time)
-        }else {
-            dao.getQueuedScheduledDownloadsUntilWithPriority(time, priorityItemIDs)
+        val priorityItemIDs = Collections.synchronizedList(
+            (inputData.getLongArray("priority_item_ids") ?: longArrayOf()).toMutableList()
+        )
+        var continueAfterPriorityIds = inputData.getBoolean("continue_after_priority_ids", true)
+        // Read the queue again whenever another worker hands over items: with the time now (a download
+        // scheduled for later may be due) and the handed-over items first.
+        val queuedItems = queueKick.flatMapLatest {
+            synchronized(queueLock) {
+                if (pendingPriority.isNotEmpty()) {
+                    val handed = pendingPriority.toList()
+                    priorityItemIDs.removeAll(handed)
+                    priorityItemIDs.addAll(0, handed)
+                    pendingPriority.clear()
+                }
+                if (pendingContinue) continueAfterPriorityIds = true
+                pendingContinue = false
+            }
+            val time = System.currentTimeMillis() + 6000
+            val ids = priorityItemIDs.toList()
+            if (ids.isEmpty()) dao.getQueuedScheduledDownloadsUntil(time)
+            else dao.getQueuedScheduledDownloadsUntilWithPriority(time, ids)
         }
 
         // this is needed for observe sources call, so it wont create result items
@@ -167,33 +237,53 @@ class DownloadWorker(
 
             val running = synchronized(runningYTDLInstances) { ArrayList(runningYTDLInstances) }
             val useScheduler = sharedPreferences.getBoolean("use_scheduler", false)
-            if (items.isEmpty() && running.isEmpty()) {
+
+            // An item first in line that was paused, cancelled or removed before it started would hold
+            // its place forever and nothing after it would start. Drop those.
+            priorityItemIDs.toList().forEach { id ->
+                if (id in running) return@forEach
+                val status = runCatching { dao.checkStatus(id) }.getOrNull()
+                if (status != DownloadRepository.Status.Queued && status != DownloadRepository.Status.Scheduled) {
+                    priorityItemIDs.remove(id)
+                }
+            }
+            // the ones first in line that can start now (not waiting for Wi-Fi or for a later time)
+            val readyPriority = priorityItemIDs.toList().filter { id -> items.any { it.id == id } }
+
+            // stop here: start a Wi-Fi-only worker for what waits on Wi-Fi, unless items were just handed over
+            fun stopQueue(): Boolean {
+                if (!releaseQueue()) return false
                 if (waitingForWifi.isNotEmpty()) {
                     DownloadRepository.startWifiOnlyWorker(context, waitingForWifi.map { it.id })
                 }
                 WorkManager.getInstance(context).cancelWorkById(this@DownloadWorker.id)
+                return true
+            }
+
+            if (items.isEmpty() && running.isEmpty()) {
+                stopQueue()
                 return@collectLatest
             }
 
             if (useScheduler){
                 if (items.none{it.downloadStartTime > 0L} && running.isEmpty() && !alarmScheduler.isDuringTheScheduledTime()) {
-                    WorkManager.getInstance(context).cancelWorkById(this@DownloadWorker.id)
+                    stopQueue()
                     return@collectLatest
                 }
             }
 
-            if (priorityItemIDs.isEmpty() && !continueAfterPriorityIds && running.isEmpty()) {
-                WorkManager.getInstance(context).cancelWorkById(this@DownloadWorker.id)
+            if (readyPriority.isEmpty() && !continueAfterPriorityIds && running.isEmpty()) {
+                stopQueue()
                 return@collectLatest
             }
 
-            val concurrentDownloads = sharedPreferences.getInt("concurrent_downloads", 1) - running.size
-            val eligibleDownloads = if (priorityItemIDs.isNotEmpty()) {
-                val tmp = priorityItemIDs.take(concurrentDownloads)
+            val concurrentDownloads = (sharedPreferences.getInt("concurrent_downloads", 1) - running.size).coerceAtLeast(0)
+            val eligibleDownloads = if (readyPriority.isNotEmpty()) {
+                val tmp = readyPriority.take(concurrentDownloads)
                 items.filter { it.id !in running && tmp.contains(it.id) }
-            }else{
+            }else if (continueAfterPriorityIds) {
                 items.take(concurrentDownloads).filter {  it.id !in running }
-            }
+            } else emptyList()
 
             eligibleDownloads.forEach{downloadItem ->
                 runningYTDLInstances.add(downloadItem.id)
@@ -939,6 +1029,33 @@ class DownloadWorker(
     companion object {
         val runningYTDLInstances: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf())
         const val TAG = "DownloadWorker"
+
+        // the worker that runs the queue now, and what other workers handed over to it
+        private val queueLock = Any()
+        private var queueRunner: DownloadWorker? = null
+        private val pendingPriority = LinkedHashSet<Long>()
+        private var pendingContinue = false
+        private val queueKick = MutableStateFlow(0L)
+
+        private fun enqueueQueueRunner(context: Context, ids: List<Long>, continueAfter: Boolean) {
+            val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+            val constraints = Constraints.Builder()
+            if (!prefs.getBoolean("metered_networks", true)) constraints.setRequiredNetworkType(NetworkType.UNMETERED)
+            val request = OneTimeWorkRequestBuilder<DownloadWorker>()
+                .addTag("download")
+                .setConstraints(constraints.build())
+                .setInputData(
+                    Data.Builder()
+                        .putLongArray("priority_item_ids", ids.take(20).toLongArray())
+                        .putBoolean("continue_after_priority_ids", continueAfter)
+                        .build()
+                )
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                System.currentTimeMillis().toString(), ExistingWorkPolicy.REPLACE, request
+            )
+        }
     }
 
     class WorkerProgress(
