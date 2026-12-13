@@ -629,4 +629,17 @@
     <string name="log_step_saved">Saved to %1$s</string>
     <string name="log_step_failed">Failed after %1$s</string>
     <string name="log_step_paused">Paused</string>
+    <string name="playlist_sheet_tag">Playlist</string>
+    <string name="playlist_sheet_videos">videos</string>
+    <string name="playlist_sheet_total_time">total time</string>
+    <string name="playlist_sheet_estimated_size">about</string>
+    <string name="playlist_sheet_type">Download as</string>
+    <string name="playlist_sheet_quality">Quality for every video</string>
+    <string name="playlist_sheet_quality_hint">If a video doesn\'t have it, the closest lower quality is used.</string>
+    <string name="playlist_sheet_best">Best</string>
+    <string name="playlist_sheet_unknown">—</string>
+    <string name="playlist_sheet_download_n">Download %1$d videos</string>
+    <string name="playlist_sheet_queued">%1$d videos added to the queue</string>
+    <string name="playlist_sheet_advanced">Pick videos and more options</string>
+    <string name="playlist_download_full">Download the whole playlist</string>
 </resources>

@@ -623,4 +623,17 @@
     <string name="log_step_saved">انحفظ في %1$s</string>
     <string name="log_step_failed">فشل بعد %1$s</string>
     <string name="log_step_paused">متوقف مؤقتاً</string>
+    <string name="playlist_sheet_tag">قائمة تشغيل</string>
+    <string name="playlist_sheet_videos">فيديو</string>
+    <string name="playlist_sheet_total_time">المدة الكلية</string>
+    <string name="playlist_sheet_estimated_size">الحجم تقريبًا</string>
+    <string name="playlist_sheet_type">نزّلها كـ</string>
+    <string name="playlist_sheet_quality">جودة واحدة لكل الفيديوهات</string>
+    <string name="playlist_sheet_quality_hint">إذا فيديو ما فيه هالجودة، بينزل بأقرب جودة أقل منها.</string>
+    <string name="playlist_sheet_best">أعلى جودة</string>
+    <string name="playlist_sheet_unknown">—</string>
+    <string name="playlist_sheet_download_n">نزّل %1$d فيديو</string>
+    <string name="playlist_sheet_queued">انضاف %1$d فيديو لقائمة الانتظار</string>
+    <string name="playlist_sheet_advanced">اختيار الفيديوهات وخيارات أكثر</string>
+    <string name="playlist_download_full">نزّل القائمة كاملة</string>
 </resources>
