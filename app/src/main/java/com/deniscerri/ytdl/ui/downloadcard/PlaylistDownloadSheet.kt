@@ -26,7 +26,7 @@ import com.google.android.material.chip.ChipGroup
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.deniscerri.ytdl.database.models.DownloadType
+import com.deniscerri.ytdl.database.enums.DownloadType
 
 /**
  * MWYD Studio sheet for a whole playlist: what is in it, video or audio, one quality for
