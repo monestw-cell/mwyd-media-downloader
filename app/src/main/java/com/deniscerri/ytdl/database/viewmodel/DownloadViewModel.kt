@@ -1485,7 +1485,9 @@ class DownloadViewModel(private val application: Application) : AndroidViewModel
             }
             putAtTopOfQueue(listOf(itemID))
             withContext(Dispatchers.IO){
-                repository.startDownloadWorker(listOf(item), application, false)
+                // this one first, then the rest of the queue (unless downloads only run in the scheduled hours)
+                val keepGoing = !sharedPreferences.getBoolean("use_scheduler", false)
+                repository.startDownloadWorker(listOf(item), application, keepGoing)
             }
         }
     }

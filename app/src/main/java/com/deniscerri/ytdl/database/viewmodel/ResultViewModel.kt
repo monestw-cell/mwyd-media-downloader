@@ -23,6 +23,7 @@ import com.deniscerri.ytdl.database.models.SearchHistoryItem
 import com.deniscerri.ytdl.database.repository.ResultRepository
 import com.deniscerri.ytdl.database.repository.SearchHistoryRepository
 import com.deniscerri.ytdl.util.NotificationUtil
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -78,6 +79,12 @@ class ResultViewModel(private val application: Application) : AndroidViewModel(a
     val updatingData: MutableStateFlow<Boolean> = MutableStateFlow(false)
     var updateResultData: MutableStateFlow<List<ResultItem?>?> = MutableStateFlow(null)
     private var updateResultDataJob : Job? = null
+    // The link the running (or last finished) info lookup was started for, so a card
+    // can tell its own answer apart from one meant for the card opened before it.
+    @Volatile var updateResultDataUrl: String? = null
+        private set
+    @Volatile private var updateFormatsUrl: String? = null
+    fun isFormatsFor(url: String) = updateFormatsUrl == null || updateFormatsUrl == url
 
     val updatingFormats: MutableStateFlow<Boolean> = MutableStateFlow(false)
     var updateFormatsResultData: MutableStateFlow<MutableList<Format>?> = MutableStateFlow(null)
@@ -290,8 +297,15 @@ class ResultViewModel(private val application: Application) : AndroidViewModel(a
 
 
     suspend fun updateItemData(res: ResultItem, addToDb: Boolean = false){
-        if (updateResultDataJob?.isActive == true) return
-        updateResultDataJob = viewModelScope.launch(Dispatchers.IO) {
+        if (updateResultDataJob?.isActive == true) {
+            // Same link already being looked up: let it finish.
+            if (updateResultDataUrl == res.url) return
+            // A lookup for the previous card is still running: drop it, this card comes first.
+            updateResultDataJob?.cancel(CancellationException())
+        }
+        updateResultDataUrl = res.url
+        updateResultData.value = null
+        updateResultDataJob = viewModelScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
             try {
                 updatingData.value = true
                 val results = repository.getResultsFromSource(res.url, resetResults = false, addToResults = addToDb, singleItem = true)
@@ -308,13 +322,19 @@ class ResultViewModel(private val application: Application) : AndroidViewModel(a
                     }
                 }
             } finally {
-                updatingData.emit(false)
-                updatingData.value = false
+                // A newer card's lookup may have replaced this one; leave its spinner alone.
+                if (updateResultDataJob == null || updateResultDataJob === coroutineContext[Job]) {
+                    updatingData.emit(false)
+                    updatingData.value = false
+                }
             }
         }
+        updateResultDataJob?.start()
     }
 
-    suspend fun cancelUpdateItemData() = viewModelScope.launch(Dispatchers.IO) {
+    /** [url]: only cancel when the running lookup is still for this link. */
+    suspend fun cancelUpdateItemData(url: String? = null) = viewModelScope.launch(Dispatchers.IO) {
+        if (url != null && updateResultDataUrl != url) return@launch
         updateResultDataJob?.cancel(CancellationException())
         updatingData.emit(false)
         updatingData.value = false
@@ -322,7 +342,8 @@ class ResultViewModel(private val application: Application) : AndroidViewModel(a
         updateResultData.value = null
     }
 
-    suspend fun cancelUpdateFormatsItemData() = viewModelScope.launch(Dispatchers.IO) {
+    suspend fun cancelUpdateFormatsItemData(url: String? = null) = viewModelScope.launch(Dispatchers.IO) {
+        if (url != null && updateFormatsUrl != url) return@launch
         updatingFormats.emit(false)
         updatingFormats.value = false
         updateFormatsResultData.emit(null)
@@ -331,11 +352,15 @@ class ResultViewModel(private val application: Application) : AndroidViewModel(a
     }
 
     suspend fun updateFormatItemData(result: ResultItem){
-        if (updateFormatsResultDataJob?.isActive == true) return
+        if (updateFormatsResultDataJob?.isActive == true) {
+            if (updateFormatsUrl == result.url) return
+            updateFormatsResultDataJob?.cancel(CancellationException())
+        }
+        updateFormatsUrl = result.url
         updateFormatsResultData.emit(null)
         updateFormatsResultData.value = null
 
-        updateFormatsResultDataJob = viewModelScope.launch(Dispatchers.IO) {
+        updateFormatsResultDataJob = viewModelScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
             try {
                 updatingFormats.value = true
                 val formats = getFormats(result.url)
@@ -355,10 +380,13 @@ class ResultViewModel(private val application: Application) : AndroidViewModel(a
                 }
                 Log.e(tag, "Error updating formats: $e")
             } finally {
-                updatingFormats.emit(false)
-                updatingFormats.value = false
+                if (updateFormatsResultDataJob == null || updateFormatsResultDataJob === coroutineContext[Job]) {
+                    updatingFormats.emit(false)
+                    updatingFormats.value = false
+                }
             }
         }
+        updateFormatsResultDataJob?.start()
     }
 
     data class MultipleFormatProgress(

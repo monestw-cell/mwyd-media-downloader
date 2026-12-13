@@ -757,8 +757,9 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
                 dismiss()
                 return
             }
-            if (resultViewModel.updatingData.value) return
-
+            // No "already updating" shortcut here: that lookup may belong to the card
+            // opened just before this one, and this card would then never get its own
+            // sizes and qualities. The view model keeps one lookup per link.
             lifecycleScope.launch(Dispatchers.IO) {
                 resultViewModel.updateItemData(result)
             }
@@ -768,9 +769,8 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
     private fun initUpdateFormats(res: ResultItem){
         kotlin.runCatching {
             CoroutineScope(SupervisorJob()).launch(Dispatchers.IO) {
-                try {
-                    resultViewModel.cancelUpdateFormatsItemData()
-                } catch (_: Exception) {}
+                // updateFormatItemData drops a lookup for another link by itself. Cancelling
+                // here ran later than the new lookup started and could stop it.
                 resultViewModel.updateFormatItemData(res)
             }
         }
@@ -1292,22 +1292,31 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
 
         refreshQuickRadioGroups(audioContainer, videoContainer, loadingBar, downloadBtn)
 
-        if (result.formats.isNotEmpty()) {
+        // Placeholder qualities (no real sizes) count as "no formats yet".
+        val hasRealFormats = result.formats.isNotEmpty() && result.formats.none { it.format_note.contains("mwydgeneric") }
+        if (hasRealFormats) {
             loadingBar.visibility = View.GONE
         } else {
             loadingBar.visibility = View.VISIBLE
         }
 
-        if (result.title.isBlank() || result.formats.isEmpty()) {
+        val requestedUrl = result.url
+        if (result.title.isBlank() || !hasRealFormats) {
             initUpdateData()
         }
 
         lifecycleScope.launch {
             resultViewModel.updateResultData.collectLatest { list ->
+                val items = list?.filterNotNull().orEmpty()
                 val currentYtId = result.url.getIDFromYoutubeURL()
-                val fresh = list?.filterNotNull()?.firstOrNull { item ->
+                // Take only an answer for this card's own link. The shared lookup can still
+                // hold the answer for the video added just before, which used to show its
+                // qualities and size here (or none at all).
+                val fresh = items.firstOrNull { item ->
                     item.url == result.url || (currentYtId != null && item.url.getIDFromYoutubeURL() == currentYtId)
-                } ?: list?.filterNotNull()?.firstOrNull()
+                } ?: items.firstOrNull()?.takeIf {
+                    items.size == 1 && resultViewModel.updateResultDataUrl == requestedUrl
+                }
 
                 if (fresh != null) {
                     result = fresh
@@ -1317,9 +1326,16 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
                     if (fresh.author.isNotBlank()) p.add(fresh.author)
                     if (fresh.duration.isNotBlank()) p.add(fresh.duration)
                     subtitleView.text = p.joinToString(" • ")
-                    if (fresh.formats.isNotEmpty()) {
+                    val freshHasRealFormats = fresh.formats.isNotEmpty() && fresh.formats.none { it.format_note.contains("mwydgeneric") }
+                    if (freshHasRealFormats) {
                         refreshQuickRadioGroups(audioContainer, videoContainer, loadingBar, downloadBtn)
                         loadingBar.visibility = View.GONE
+                    } else {
+                        // The quick lookup only got the title and picture (this happens when
+                        // several videos are added back to back and the fast source is busy).
+                        // Fetch the real qualities and sizes now instead of leaving guesses.
+                        loadingBar.visibility = View.VISIBLE
+                        initUpdateFormats(fresh)
                     }
                 }
             }
@@ -1327,7 +1343,7 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
 
         lifecycleScope.launch {
             resultViewModel.updateFormatsResultData.collectLatest { formats ->
-                if (formats != null && formats.isNotEmpty()) {
+                if (formats != null && formats.isNotEmpty() && resultViewModel.isFormatsFor(result.url)) {
                     result.formats = formats.toMutableList()
                     refreshQuickRadioGroups(audioContainer, videoContainer, loadingBar, downloadBtn)
                     loadingBar.visibility = View.GONE
@@ -1670,9 +1686,11 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
     }
 
     override fun onDismiss(dialog: DialogInterface) {
+        val url = if (this::result.isInitialized) result.url else null
         lifecycleScope.launch {
-            resultViewModel.cancelUpdateItemData()
-            resultViewModel.cancelUpdateFormatsItemData()
+            // Only stop lookups that are still for this card's link, not the next card's.
+            resultViewModel.cancelUpdateItemData(url)
+            resultViewModel.cancelUpdateFormatsItemData(url)
             super.onDismiss(dialog)
         }
     }
