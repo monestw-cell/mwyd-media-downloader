@@ -419,6 +419,10 @@ class NewPipeUtil(context: Context) {
                 val durationSec = stream.duration
                 if (stream.audioStreams.isNotEmpty()){
                     stream.audioStreams = stream.audioStreams.sortedByDescending { it.bitrate }
+                    // A dubbed video has the same itag once per language. Give each track its own
+                    // id, and mark the original one, so yt-dlp doesn't fall back to the last
+                    // (usually a dub) when it picks the best audio.
+                    val multiTrack = stream.audioStreams.mapNotNull { it.audioTrackId }.distinct().size > 1
                     for (f in 0 until stream.audioStreams.size){
                         val it = stream.audioStreams[f]
                         if (it.bitrate == 0 || listOf(599, 600).contains(it.itag)) continue
@@ -432,12 +436,20 @@ class NewPipeUtil(context: Context) {
                         val sampleRateStr = (it.itagItem?.sampleRate ?: 44100).toString()
                         val resNote = it.itagItem?.getResolutionString() ?: "${it.bitrate / 1000}kbps"
 
+                        val trackType = runCatching { it.audioTrackType?.name }.getOrNull()
+                        val isOriginalTrack = trackType == "ORIGINAL"
+                        var trackNote = it.audioTrackName ?: resNote
+                        if (isOriginalTrack && !trackNote.contains("original", true)) trackNote += " original"
+                        if (trackType == "DESCRIPTIVE" && !trackNote.contains("descriptive", true)) trackNote += " descriptive"
+                        val trackSuffix = it.audioTrackId?.replace("[^A-Za-z0-9.]".toRegex(), "")?.ifBlank { null }
+                        val formatId = if (multiTrack && trackSuffix != null) "${it.itag}-$trackSuffix" else it.itag.toString()
+
                         val formatObj = Format(
-                            format_id = it.itag.toString(),
+                            format_id = formatId,
                             container = containerName,
                             acodec = it.codec ?: "m4a",
                             filesize = fileSize,
-                            format_note = (it.audioTrackName ?: resNote) + " Audio",
+                            format_note = "$trackNote Audio",
                             lang = it.audioLocale?.language,
                             asr = sampleRateStr,
                             url = it.content ?: "",

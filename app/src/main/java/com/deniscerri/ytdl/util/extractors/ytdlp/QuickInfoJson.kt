@@ -184,6 +184,16 @@ object QuickInfoJson {
             if (clen != null && clen > 0) put("filesize", clen)
             else if (f.filesize > 0) put("filesize_approx", f.filesize)
             f.lang?.takeIf { it.isNotBlank() && it != "None" }?.let { put("language", it) }
+            // Same ranking yt-dlp gives YouTube's own tracks: the original audio first, dubs
+            // after it, audio description last. Without it, the last listed track (a dub) wins.
+            if (audioOnly || isMuxed) {
+                val note = f.format_note
+                when {
+                    note.contains("original", true) -> put("language_preference", 10)
+                    note.contains("descriptive", true) -> put("language_preference", -10)
+                    !f.lang.isNullOrBlank() -> put("language_preference", -1)
+                }
+            }
             if (f.format_note.isNotBlank()) put("format_note", f.format_note)
             put("http_headers", JSONObject().apply {
                 put("User-Agent", userAgentFor(uri.getQueryParameter("c")))

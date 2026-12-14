@@ -930,7 +930,7 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
             val isAudioOnly = (f.vcodec.isNullOrEmpty() || f.vcodec == "none") &&
                     (f.acodec.isNotEmpty() && f.acodec != "none" || f.format_note.contains("audio", ignoreCase = true))
             isAudioOnly && !f.format_note.contains("storyboard", ignoreCase = true)
-        }
+        }.let { preferOriginalTrack(it) }
         val bestAudioFormat = audioCandidates.maxByOrNull { parseAudioBitrate(it) }
         var bestAudioSize = bestAudioFormat?.filesize ?: 0L
         if (bestAudioSize <= 0L && bestAudioFormat != null) {
@@ -1010,7 +1010,7 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
             val isAudioOnly = (f.vcodec.isNullOrEmpty() || f.vcodec == "none") &&
                     (f.acodec.isNotEmpty() && f.acodec != "none" || f.format_note.contains("audio", ignoreCase = true))
             isAudioOnly && !f.format_note.contains("storyboard", ignoreCase = true)
-        }
+        }.let { preferOriginalTrack(it) }
 
         if (audioCandidates.isEmpty()) {
             val durationSec = parseDurationSeconds(result.duration)
@@ -1104,6 +1104,28 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
                 formatId = "bestaudio/best"
             )
         )
+    }
+
+    /** 2 = the video's original audio, 1 = only track / unknown, 0 = a dub, -1 = audio description. */
+    private fun audioTrackRank(f: com.deniscerri.ytdl.database.models.Format): Int {
+        val note = f.format_note
+        return when {
+            note.contains("original", true) -> 2
+            note.contains("descriptive", true) -> -1
+            !f.lang.isNullOrBlank() && result.formats.any { o -> !o.lang.isNullOrBlank() && o.lang != f.lang } -> 0
+            else -> 1
+        }
+    }
+
+    /** When the video has its original audio and dubs, sizes and qualities come from the original. */
+    private fun preferOriginalTrack(list: List<com.deniscerri.ytdl.database.models.Format>): List<com.deniscerri.ytdl.database.models.Format> {
+        if (list.none { audioTrackRank(it) == 2 }) return list
+        return list.filter { audioTrackRank(it) >= 1 }
+    }
+
+    private fun audioLanguageName(code: String): String {
+        val name = runCatching { java.util.Locale.forLanguageTag(code).getDisplayLanguage(java.util.Locale("ar")) }.getOrNull()
+        return name?.takeIf { it.isNotBlank() && it != code } ?: code
     }
 
     private fun parseAudioBitrate(f: com.deniscerri.ytdl.database.models.Format): Int {
@@ -1444,18 +1466,34 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
             val audioFormats = result.formats.filter { f ->
                 (f.vcodec.isNullOrEmpty() || f.vcodec == "none") && (f.acodec.isNotEmpty() && f.acodec != "none")
             }
-            val audioLanguages = audioFormats.mapNotNull { it.lang?.ifBlank { null } }.distinct()
+            // Original language first, then the dubs, each by its name.
+            val audioLanguages = audioFormats
+                .filter { !it.lang.isNullOrBlank() }
+                .sortedByDescending { audioTrackRank(it) }
+                .mapNotNull { it.lang }
+                .distinct()
             if (audioLanguages.size > 1) {
-                val items = audioLanguages.toTypedArray()
+                val originalLang = audioFormats.firstOrNull { audioTrackRank(it) == 2 }?.lang
+                val labels = audioLanguages.map { code ->
+                    val name = audioLanguageName(code)
+                    if (code == originalLang) getString(R.string.quick_audio_track_original, name) else name
+                }.toTypedArray()
                 MaterialAlertDialogBuilder(requireContext())
                     .setTitle("اختر لغة الصوت / الدبلجة")
-                    .setItems(items) { _, which ->
-                        val selectedLang = items[which]
-                        val matched = audioFormats.find { it.lang == selectedLang }
-                        quickSelectedAudioFormat = matched?.format_id
-                        quickSelectedAudioLanguage = selectedLang
-                        dubbingText?.text = getString(R.string.quick_audio_track_selected, selectedLang)
-                        setQuickChipActive(dubbingBtn, true)
+                    .setItems(labels) { _, which ->
+                        val selectedLang = audioLanguages[which]
+                        val matched = audioFormats.filter { it.lang == selectedLang }
+                            .maxWithOrNull(compareBy<com.deniscerri.ytdl.database.models.Format> { audioTrackRank(it) }.thenBy { parseAudioBitrate(it) })
+                        if (selectedLang == originalLang) {
+                            // Original is what downloads anyway; no override needed.
+                            quickSelectedAudioFormat = null
+                            quickSelectedAudioLanguage = null
+                        } else {
+                            quickSelectedAudioFormat = matched?.format_id
+                            quickSelectedAudioLanguage = selectedLang
+                        }
+                        dubbingText?.text = getString(R.string.quick_audio_track_selected, labels[which])
+                        setQuickChipActive(dubbingBtn, selectedLang != originalLang)
                     }
                     .show()
             } else {
@@ -1652,7 +1690,11 @@ class DownloadBottomSheetDialog : BottomSheetDialogFragment() {
                             (f.acodec.isNotEmpty() && f.acodec != "none" || f.format_note.contains("audio", ignoreCase = true))
                     isAudioOnly && !f.format_note.contains("storyboard", ignoreCase = true)
                 }
-                val bestAudio = audioCandidates.maxByOrNull { parseAudioBitrate(it) }
+                // The original track before any dub, then the best bitrate.
+                val bestAudio = audioCandidates.maxWithOrNull(
+                    compareBy<com.deniscerri.ytdl.database.models.Format> { audioTrackRank(it) }
+                        .thenBy { parseAudioBitrate(it) }
+                )
                 if (bestAudio != null) {
                     updated.videoPreferences.audioFormatIDs.clear()
                     updated.videoPreferences.audioFormatIDs.add(bestAudio.format_id)

@@ -636,4 +636,5 @@
     <string name="playlist_sheet_queued">انضاف %1$d فيديو لقائمة الانتظار</string>
     <string name="playlist_sheet_advanced">اختيار الفيديوهات وخيارات أكثر</string>
     <string name="playlist_download_full">نزّل القائمة كاملة</string>
+    <string name="quick_audio_track_original">%1$s (الأصلي)</string>
 </resources>
