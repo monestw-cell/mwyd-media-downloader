@@ -15,6 +15,7 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.deniscerri.ytdl.R
+import com.deniscerri.ytdl.util.WorkerEventBus
 import com.deniscerri.ytdl.database.enums.DownloadType
 import com.deniscerri.ytdl.database.models.DownloadItem
 import com.deniscerri.ytdl.database.repository.DownloadRepository
@@ -69,6 +70,9 @@ class ActiveDownloadAdapter(onItemClickListener: OnItemClickListener, activity: 
         progressBar.tag = "${item.id}##progress"
         val percentText = card.findViewById<TextView?>(R.id.progress_percent)
         percentText?.tag = "${item.id}##percent"
+        // what the download last reported, so a card that is drawn again doesn't go blank
+        val lastEvent = WorkerEventBus.last(item.id)
+        if (lastEvent != null) progressBar.progress = lastEvent.progress
         percentText?.text = if (progressBar.progress > 0) "${progressBar.progress}%" else ""
 
         // TITLE  ----------------------------------
@@ -109,7 +113,9 @@ class ActiveDownloadAdapter(onItemClickListener: OnItemClickListener, activity: 
         //OUTPUT
         val output = card.findViewById<TextView>(R.id.output)
         output.tag = "${item.id}##output"
-        output.text = ""
+        output.text = lastEvent?.output ?: activity.getString(R.string.download_stage_preparing)
+        // tapping the card opens this download's log
+        card.setOnClickListener { onItemClickListener.onOutputClick(item) }
 
         output.setOnClickListener {
             onItemClickListener.onOutputClick(item)
@@ -144,7 +150,8 @@ class ActiveDownloadAdapter(onItemClickListener: OnItemClickListener, activity: 
             cancelButton.isEnabled = true
             output.text = activity.getString(R.string.exo_download_paused)
         }else{
-            progressBar.isIndeterminate = progressBar.progress <= 0
+            // an empty bar with "Preparing…" under it; a moving bar behind the segments looked like progress
+            progressBar.isIndeterminate = false
             cancelButton.isEnabled = true
         }
     }

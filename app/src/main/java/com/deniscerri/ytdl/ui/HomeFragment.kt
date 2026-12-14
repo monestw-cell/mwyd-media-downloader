@@ -1,5 +1,6 @@
 package com.deniscerri.ytdl.ui
 
+import com.deniscerri.ytdl.ui.downloadcard.PlaylistDownloadSheet
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ClipboardManager
@@ -273,6 +274,11 @@ class HomeFragment : Fragment(), HomeAdapter.OnItemClickListener, SearchSuggesti
         downloadSelectedFab?.setOnClickListener(this)
         downloadAllFab?.tag = "downloadAll"
         downloadAllFab?.setOnClickListener(this)
+        childFragmentManager.setFragmentResultListener(PlaylistDownloadSheet.RESULT_KEY, viewLifecycleOwner) { _, bundle ->
+            if (bundle.getString(PlaylistDownloadSheet.RESULT_ACTION) == PlaylistDownloadSheet.ACTION_ADVANCED) {
+                openPerVideoPlaylistSheet()
+            }
+        }
 
         if (arguments?.getString("url") != null){
             val url = requireArguments().getString("url")
@@ -456,17 +462,23 @@ class HomeFragment : Fragment(), HomeAdapter.OnItemClickListener, SearchSuggesti
         val clipboard = requireContext().getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         val clipText = clipboard.primaryClip?.getItemAt(0)?.text?.toString()?.trim() ?: ""
         if (clipText.isURL()) {
-            processQuickUrl(clipText, preferredType)
+            processQuickUrl(clipText, preferredType, isPlaylist)
         } else {
             searchView?.show()
         }
     }
 
-    private fun processQuickUrl(url: String, preferredType: DownloadType?) {
+    private fun processQuickUrl(url: String, preferredType: DownloadType?, isPlaylist: Boolean = false) {
         searchBar?.setText(url)
         lifecycleScope.launch(Dispatchers.IO) {
             resultViewModel.deleteAll()
-            resultViewModel.parseQueries(mutableListOf(url)) {
+            resultViewModel.parseQueries(mutableListOf(url)) { list ->
+                if (isPlaylist && list.size > 1) {
+                    lifecycleScope.launch(Dispatchers.Main) {
+                        if (sharedPreferences?.getBoolean("download_card", true) != false) showPlaylistSheet()
+                    }
+                    return@parseQueries
+                }
                 if (preferredType != null) {
                     val first = resultViewModel.firstResult.value
                     if (first != null) {
@@ -972,6 +984,22 @@ class HomeFragment : Fragment(), HomeAdapter.OnItemClickListener, SearchSuggesti
         }
     }
 
+    private fun showPlaylistSheet() {
+        if (!isAdded || childFragmentManager.findFragmentByTag(PlaylistDownloadSheet.TAG) != null) return
+        PlaylistDownloadSheet.newInstance().show(childFragmentManager, PlaylistDownloadSheet.TAG)
+    }
+
+    /** "Pick videos and more options" on the playlist sheet opens the per-video sheet. */
+    private fun openPerVideoPlaylistSheet() {
+        lifecycleScope.launch {
+            val resultIds = withContext(Dispatchers.IO) {
+                resultViewModel.getAllIds()
+            }
+            downloadViewModel.turnResultItemsToProcessingDownloads(resultIds, downloadNow = false)
+            findNavController().navigate(R.id.downloadMultipleBottomSheetDialog2)
+        }
+    }
+
     override fun onCardDetailsClick(item: ResultItem) {
         if (parentFragmentManager.findFragmentByTag("resultDetails") == null){
             val bundle = Bundle()
@@ -987,6 +1015,11 @@ class HomeFragment : Fragment(), HomeAdapter.OnItemClickListener, SearchSuggesti
         if (viewIdName.isNotEmpty()) {
             if (viewIdName == "downloadAll") {
                 val showDownloadCard = sharedPreferences!!.getBoolean("download_card", true)
+                if (showDownloadCard) {
+                    // MWYD playlist sheet: one quality for the whole list, one button.
+                    showPlaylistSheet()
+                    return
+                }
 
                 lifecycleScope.launch {
                     val resultIds = withContext(Dispatchers.IO) {
