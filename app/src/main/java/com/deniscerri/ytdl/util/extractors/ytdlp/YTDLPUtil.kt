@@ -784,7 +784,8 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
     }
 
 
-    private fun YTDLRequest.setYoutubeExtractorArgs(url: String?) {
+    /** @param playerClientsOverride YouTube player clients to use instead of the configured ones */
+    private fun YTDLRequest.setYoutubeExtractorArgs(url: String?, playerClientsOverride: String? = null) {
         val extractorArgs = mutableListOf<String>()
         val playerClients = mutableSetOf<String>()
         val poTokens = mutableListOf<String>()
@@ -844,6 +845,10 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
             }
         }
 
+        if (!playerClientsOverride.isNullOrBlank()) {
+            playerClients.clear()
+            playerClients.addAll(playerClientsOverride.split(",").map { it.trim() }.filter { it.isNotEmpty() })
+        }
         if (playerClients.isNotEmpty()){
             extractorArgs.add("player_client=${playerClients.joinToString(",")}")
         }
@@ -908,7 +913,7 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
      * (see [QuickInfoJson]). Used when no yt-dlp info json is cached, so the download skips
      * yt-dlp's own extraction and starts transferring right away.
      */
-    fun buildYTDLRequest(downloadItem: DownloadItem, quickInfoJson: File? = null) : YTDLRequest {
+    fun buildYTDLRequest(downloadItem: DownloadItem, quickInfoJson: File? = null, playerClients: String? = null) : YTDLRequest {
         var useItemURL = sharedPreferences.getBoolean("use_itemurl_instead_playlisturl", false)
         // for /releases youtube channel playlists that have playlists inside of them, cant use indexing or match filter id, so download on its own
         if (downloadItem.url.isYoutubeURL() && downloadItem.url.getIDFromYoutubeURL() == null) {
@@ -1126,7 +1131,7 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
             }
 
             if (downloadItem.url.isYoutubeURL()) {
-                ytDlRequest.setYoutubeExtractorArgs(downloadItem.url)
+                ytDlRequest.setYoutubeExtractorArgs(downloadItem.url, playerClients)
             }
 
             /*

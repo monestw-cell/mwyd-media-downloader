@@ -502,6 +502,9 @@ class DownloadWorker(
                         var attempt = 0
                         var retryWarm = true
                         var retryNoSplit = false
+                        // YouTube asked yt-dlp to prove it isn't a bot: read the video once more with other
+                        // player clients, which YouTube often still serves
+                        var otherClients: String? = null
                         val response = run {
                             while (true) {
                                 val firstOutput = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -512,10 +515,15 @@ class DownloadWorker(
                                 )
                                 val stuckFor = java.util.concurrent.atomic.AtomicReference<String?>(null)
                                 val stuckPhase = java.util.concurrent.atomic.AtomicReference<StallWatchdog.Phase?>(null)
-                                // "HTTP Error 403" on every part before a single byte: the links are refused
+                                // "HTTP Error 403" again and again while nothing more arrives: the links are refused
                                 val refused = java.util.concurrent.atomic.AtomicInteger(0)
                                 val gotData = java.util.concurrent.atomic.AtomicBoolean(false)
                                 val linksRefused = java.util.concurrent.atomic.AtomicBoolean(false)
+                                val botCheck = java.util.concurrent.atomic.AtomicBoolean(false)
+                                // when the download last got further (0 = never in this run)
+                                val lastGrowthAt = java.util.concurrent.atomic.AtomicLong(0L)
+                                var maxProgress = 0f
+                                var attemptLaunchedAt = System.currentTimeMillis()
                                 val watchdog = StallWatchdog(
                                     startSilenceMs = if (attempt == 0) 75_000L else 150_000L,
                                     transferSilenceMs = 90_000L,
@@ -561,13 +569,16 @@ class DownloadWorker(
                                                 else -> R.string.log_launch_zip
                                             }))
                                             launched = true
+                                            attemptLaunchedAt = System.currentTimeMillis()
                                             watchdog.start()
                                         }
                                     ){ rawProgress, _, rawLine ->
                                         // "2: [download] ..." when video and audio come down at the same time
                                         val line = CombinedProgress.splitPart(rawLine).second
                                         if (firstOutput.compareAndSet(false, true)) {
-                                            noteStep(resources.getString(R.string.log_step_first_output, elapsed()))
+                                            // on a retry: since this try started, not since the whole download did
+                                            noteStep(resources.getString(R.string.log_step_first_output,
+                                                if (attempt == 0) elapsed() else seconds1(System.currentTimeMillis() - attemptLaunchedAt)))
                                         }
                                         val isProgressLine = line.startsWith("[download]") && line.contains("% of")
                                         if ((isProgressLine || line.startsWith("[download] Destination:")) && transferStarted.compareAndSet(false, true)) {
@@ -576,12 +587,25 @@ class DownloadWorker(
 
                                         // video and audio count as one download from 0 to 100%
                                         val (progress, fedLine) = combinedProgress.feed(rawProgress, rawLine)
-                                        if (isProgressLine && progress > 0f) gotData.set(true)
-                                        if (splitThisRun && !gotData.get() && line.contains("HTTP Error 403") &&
-                                            refused.incrementAndGet() >= REFUSED_LINKS_LIMIT && linksRefused.compareAndSet(false, true)) {
-                                            noteStep(resources.getString(R.string.log_step_links_refused))
-                                            RuntimeManager.getInstance().killStuckProcess(downloadItem.id.toString())
+                                        val lineAt0 = System.currentTimeMillis()
+                                        if (isProgressLine && progress > maxProgress) {
+                                            maxProgress = progress
+                                            lastGrowthAt.set(lineAt0)
+                                            gotData.set(true)
                                         }
+                                        // Refused parts are retried 50 times each, with waits of up to 20 s: stop as soon
+                                        // as it's clear they keep being refused and nothing else is arriving either.
+                                        if (line.contains("HTTP Error 403")) {
+                                            val n = refused.incrementAndGet()
+                                            if (n == 1) noteStep(resources.getString(R.string.log_step_first_refused))
+                                            val grewAt = lastGrowthAt.get()
+                                            if (n >= REFUSED_LINKS_LIMIT && (grewAt == 0L || lineAt0 - grewAt >= REFUSED_QUIET_MS) &&
+                                                linksRefused.compareAndSet(false, true)) {
+                                                noteStep(resources.getString(R.string.log_step_links_refused))
+                                                RuntimeManager.getInstance().killStuckProcess(downloadItem.id.toString())
+                                            }
+                                        }
+                                        if (BOT_CHECK.containsMatchIn(line)) botCheck.set(true)
                                         watchdog.onLine(line, isProgressLine, progress)
                                         lastShownProgress = progress.toInt()
                                         val lineAt = System.currentTimeMillis()
@@ -620,9 +644,32 @@ class DownloadWorker(
                                         }
                                     }
                                 } catch (e: Throwable) {
+                                    if (e is RuntimeManager.CanceledException) throw e
                                     val stuck = stuckFor.get()
                                     val refusedLinks = linksRefused.get()
-                                    if ((stuck == null && !refusedLinks) || e is RuntimeManager.CanceledException) throw e
+                                    if (botCheck.get() || BOT_CHECK.containsMatchIn(e.message ?: "")) {
+                                        if (otherClients != null) {
+                                            // other clients were asked too: only the user can change this (network, sign-in)
+                                            throw IllegalStateException(resources.getString(R.string.download_youtube_bot_check), e)
+                                        }
+                                        otherClients = BOT_CHECK_PLAYER_CLIENTS
+                                        attempt++
+                                        clearDir(tempFileDir)
+                                        stageDir?.let { d -> clearDir(d) }
+                                        QuickInfoJson.delete(quickInfoJson)
+                                        quickInfoJson = null
+                                        val retryRequest = ytdlpUtil.buildYTDLRequest(downloadItem, null, otherClients)
+                                        request = retryRequest
+                                        commandString = ytdlpUtil.parseYTDLRequestString(retryRequest)
+                                        noteStep(resources.getString(R.string.log_step_bot_check_retry))
+                                        synchronized(pendingLog) { pendingLog.append("Command:\n$commandString \n\n") }
+                                        outputLines.append("\n")
+                                        lastShownProgress = 0
+                                        showStage(resources.getString(R.string.download_stage_retrying))
+                                        if (logDownloads) flushLog()
+                                        continue
+                                    }
+                                    if (stuck == null && !refusedLinks) throw e
                                     val canRetry = attempt == 0 || (refusedLinks && splitThisRun)
                                     if (!canRetry) throw IllegalStateException(resources.getString(R.string.download_stalled_error, stuck ?: "403"), e)
                                     // Fresh links (not the ones from the sheet). The always-ready yt-dlp is skipped
@@ -637,7 +684,7 @@ class DownloadWorker(
                                     stageDir?.let { d -> clearDir(d) }
                                     QuickInfoJson.delete(quickInfoJson)
                                     quickInfoJson = null
-                                    val retryRequest = ytdlpUtil.buildYTDLRequest(downloadItem, null)
+                                    val retryRequest = ytdlpUtil.buildYTDLRequest(downloadItem, null, otherClients)
                                     request = retryRequest
                                     commandString = ytdlpUtil.parseYTDLRequestString(retryRequest)
                                     noteStep(resources.getString(if (retryNoSplit) R.string.log_step_retry_plain else R.string.log_step_retry_fresh_links))
@@ -926,7 +973,7 @@ class DownloadWorker(
                             resources
                         )
 
-                        WorkerEventBus.post(WorkerProgress(100, it.toString(), downloadItem.id, downloadItem.logID))
+                        WorkerEventBus.post(WorkerProgress(100, it.message ?: it.toString(), downloadItem.id, downloadItem.logID))
                     }
                 } finally {
                     runningYTDLInstances.remove(downloadItem.id)
@@ -1070,8 +1117,16 @@ class DownloadWorker(
 // "[Merger] Merging formats into ..." -> Merger
 private val ppTag = Regex("^\\[(\\w+)]")
 
-// this many "HTTP Error 403" before any data: YouTube won't serve the links read in the sheet
+// this many "HTTP Error 403" with nothing arriving (for REFUSED_QUIET_MS, if anything came at all):
+// YouTube won't serve these links
 private const val REFUSED_LINKS_LIMIT = 8
+private const val REFUSED_QUIET_MS = 15_000L
+
+// "Sign in to confirm you're not a bot" (YouTube writes it with a curly apostrophe)
+private val BOT_CHECK = Regex("confirm you.re not a bot", RegexOption.IGNORE_CASE)
+
+// what YouTube often still serves when it asks the default clients to sign in
+private const val BOT_CHECK_PLAYER_CLIENTS = "tv_simply,web_embedded,tv,mweb"
 
 /** Empties a download's own working folder (what a stopped run left behind). */
 private fun clearDir(dir: java.io.File) {

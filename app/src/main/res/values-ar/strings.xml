@@ -614,6 +614,9 @@
     <string name="log_step_retry_plain">محاولة ثانية بروابط جديدة، وكل ملف بينزل كقطعة وحدة</string>
     <string name="log_step_retry_fresh_links">محاولة ثانية بروابط جديدة من يوتيوب</string>
     <string name="log_step_links_refused">يوتيوب رفض روابط الفيديو المحفوظة (403)، فانوقف التنزيل</string>
+    <string name="log_step_bot_check_retry">يوتيوب طلب تأكيد إنه مش روبوت، فمحاولة كمان مرة بطريقة قراءة ثانية (tv_simply, web_embedded, tv, mweb)</string>
+    <string name="log_step_first_refused">يوتيوب رفض أول طلب (403)، وبراقب إذا الرفض رح يستمر</string>
+    <string name="download_youtube_bot_check">يوتيوب طلب تأكيد إنك مش روبوت على هالاتصال، فما قدرت أنزّل الفيديو. جرّب بعد شوي، أو غيّر الشبكة (واي فاي أو بيانات) أو طفّي الـ VPN إذا شغّال. وإذا ضلّت، سجّل دخول بحساب يوتيوب من: المزيد ← ملفات تعريف الارتباط، وبعدين فعّل «استخدام ملفات تعريف الارتباط» من الإعدادات ← التنزيلات.</string>
     <string name="download_stage_retrying">محاولة ثانية…</string>
     <string name="download_stalled_error">التنزيل علق مرتين (%1$s). تأكد من الاتصال وجرّب كمان مرة.</string>
     <string name="log_launch_waited">التنزيل استنّى %1$s لحتى يجهز yt-dlp بالخلفية</string>
