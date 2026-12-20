@@ -58,13 +58,111 @@ object QuickInfoJson {
         return true
     }
 
+    /**
+     * The files the app can download itself right away (see NativeTransfer), so the transfer doesn't
+     * wait for yt-dlp: the video and the audio yt-dlp would pick from these links, or null when the
+     * pick isn't simple enough to make the same way here.
+     */
+    fun planNative(item: DownloadItem, videoCodecPref: String, audioLanguagePref: String): List<Format>? {
+        return runCatching {
+            if (!canUse(item)) return null
+            val usable = item.allFormats.filter { isUsableUrl(it.url) && sizeOf(it) > 0 }
+            val audios = usable.filter { isAudioOnly(it) }
+            val language = when (item.type) {
+                DownloadType.audio -> item.audioPreferences.audioLanguage
+                else -> item.videoPreferences.audioLanguage
+            }.ifBlank { audioLanguagePref }
+
+            fun bestAudio(): Format? {
+                val byLanguage = if (language.isNotBlank()) audios.filter { it.lang?.startsWith(language) == true } else emptyList()
+                return byLanguage.ifEmpty { audios }.maxWithOrNull(
+                    compareBy<Format>({ trackRank(it) }, { if (it.acodec.contains("opus")) 1 else 0 }, { rateOf(it) })
+                )
+            }
+
+            val wanted = item.format.format_id
+            when (item.type) {
+                DownloadType.audio -> {
+                    val exact = audios.firstOrNull { it.format_id == wanted }
+                    listOf(exact ?: bestAudio() ?: return null)
+                }
+                DownloadType.video -> {
+                    val prefs = item.videoPreferences
+                    if (prefs.audioFormatIDs.size > 1 || prefs.audioFormatIDs.any { it == "wa" }) return null
+                    val exact = usable.firstOrNull { it.format_id == wanted }
+                    val video: Format = if (exact != null && !isAudioOnly(exact)) {
+                        exact
+                    } else {
+                        val h = genericHeight.find(wanted)?.groupValues?.get(1)?.toIntOrNull()
+                            ?: item.format.height?.takeIf { it > 0 && wanted.contains("mwydgeneric") }
+                            ?: return null
+                        val tokens = videoCodecPref.lowercase().split("|").filter { it.isNotBlank() }
+                        val videos = usable.filter { !isAudioOnly(it) && (it.height ?: 0) in 1..h && it.vcodec.isNotBlank() && it.vcodec != "none" }
+                        val pool = videos.filter { !isMuxed(it) }.ifEmpty { videos }
+                        pool.maxWithOrNull(compareBy<Format>(
+                            { it.height ?: 0 },
+                            { f -> if (tokens.any { t -> f.vcodec.lowercase().startsWith(t) || f.vcodec.lowercase().contains(t) }) 1 else 0 },
+                            { it.fps?.filter { c -> c.isDigit() }?.toIntOrNull() ?: 0 },
+                            { rateOf(it) }
+                        )) ?: return null
+                    }
+                    if (isMuxed(video) || prefs.removeAudio) return listOf(video)
+                    val chosenAudio = prefs.audioFormatIDs.firstOrNull()?.let { id -> audios.firstOrNull { it.format_id == id } }
+                    listOf(video, chosenAudio ?: bestAudio() ?: return null)
+                }
+                else -> null
+            }
+        }.getOrNull()
+    }
+
+    private val genericHeight = Regex("^(\\d{3,4})p_mwydgeneric$")
+
+    /** Where the app downloads a format itself (see [planNative]). */
+    fun nativeFile(dir: File, f: Format): File =
+        File(dir, "${f.format_id.replace(Regex("[^A-Za-z0-9._-]"), "_")}.${extOf(f)}")
+
+    fun sizeOf(f: Format): Long {
+        val clen = f.url?.let { runCatching { Uri.parse(it).getQueryParameter("clen")?.toLongOrNull() }.getOrNull() }
+        return clen ?: f.filesize
+    }
+
+    /** The original audio first, then a track with no label, then a dub, audio description last. */
+    private fun trackRank(f: Format): Int {
+        val note = f.format_note.lowercase()
+        return when {
+            note.contains("original") -> 3
+            note.contains("descriptive") -> 0
+            !f.lang.isNullOrBlank() && f.lang != "None" -> 1
+            else -> 2
+        }
+    }
+
+    private fun rateOf(f: Format) = f.tbr?.filter { it.isDigit() || it == '.' }?.toDoubleOrNull() ?: 0.0
+
+    private fun isMuxed(f: Format) = muxedItags.contains(baseItag(f)) || f.vcodec.contains(",") ||
+        (f.vcodec.isNotBlank() && f.vcodec != "none" && f.acodec.isNotBlank() && f.acodec != "none")
+
+    private fun extOf(f: Format): String = toYtdlpFormat(f)?.optString("ext")?.ifBlank { null } ?: "mp4"
+
     /** Writes the info json and returns it, or null when it can't be used for this item. */
-    fun write(context: Context, item: DownloadItem): File? {
+    fun write(context: Context, item: DownloadItem, native: Map<Format, File>? = null): File? {
         return runCatching {
             if (!canUse(item)) return null
             val id = item.url.getIDFromYoutubeURL() ?: return null
             val formats = JSONArray()
-            item.allFormats.filter { isUsableUrl(it.url) }.forEach { f ->
+            if (native != null) {
+                // only the files the app downloads itself: yt-dlp picks these and takes them when ready
+                native.forEach { (f, file) ->
+                    toYtdlpFormat(f)?.let { j ->
+                        j.put("protocol", "mwyd_local")
+                        j.put("mwyd_local", file.absolutePath)
+                        j.put("filesize", sizeOf(f))
+                        j.remove("filesize_approx")
+                        j.remove("downloader_options")
+                        formats.put(j)
+                    }
+                }
+            } else item.allFormats.filter { isUsableUrl(it.url) }.forEach { f ->
                 toYtdlpFormat(f)?.let { formats.put(it) }
             }
             if (formats.length() == 0) return null
@@ -204,6 +302,16 @@ object QuickInfoJson {
             // googlevideo slows down long single requests; fetch in 10 MB pieces like yt-dlp does
             put("downloader_options", JSONObject().put("http_chunk_size", 10485760))
         }
+    }
+
+    /** The headers yt-dlp would send for this link (see [toYtdlpFormat]). */
+    fun headersFor(f: Format): Map<String, String> {
+        val client = f.url?.let { runCatching { Uri.parse(it).getQueryParameter("c") }.getOrNull() }
+        return linkedMapOf(
+            "User-Agent" to userAgentFor(client),
+            "Accept" to "*/*",
+            "Accept-Language" to "en-us,en;q=0.5",
+        )
     }
 
     /** The client that requested the stream is written in the link; reuse a matching user agent. */

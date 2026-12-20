@@ -129,6 +129,19 @@ class DownloadWorker(
     }
 
     /** True when the queue may stop here; false when another worker just handed over new items. */
+    /**
+     * Whether the app may download a YouTube video's files itself (see NativeTransfer): not when the
+     * user routes downloads through a proxy, IPv4 only, aria2c or a speed limit, which only yt-dlp knows.
+     */
+    private fun nativeStartAllowed(): Boolean {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+        return prefs.getBoolean("mwyd_native_start", true) &&
+            prefs.getString("proxy", "").isNullOrBlank() &&
+            !prefs.getBoolean("force_ipv4", false) &&
+            !prefs.getBoolean("aria2", false) &&
+            prefs.getString("limit_rate", "").isNullOrBlank()
+    }
+
     private fun releaseQueue(): Boolean {
         synchronized(queueLock) {
             if (pendingPriority.isNotEmpty() || pendingContinue) return false
@@ -298,6 +311,8 @@ class DownloadWorker(
                     val startedAt = System.currentTimeMillis()
                     val stepLines = StringBuilder()
                     var quickInfoJson: File? = null
+                    // the files the app downloads itself, without waiting for yt-dlp (see NativeTransfer)
+                    var nativeParts: List<NativeTransfer.Part> = emptyList()
                     val clock = SimpleDateFormat("HH:mm:ss", Locale.US)
                     fun elapsed(): String = String.format(Locale.US, "%.1fs", (System.currentTimeMillis() - startedAt) / 1000.0)
                     val outputLines = StringBuffer()
@@ -378,7 +393,29 @@ class DownloadWorker(
                         // so it doesn't repeat the whole extraction before the transfer can start.
                         val hasCachedInfo = downloadItem.playlistURL.isNullOrBlank() && ytdlpUtil.hasFreshInfoJson(downloadItem.url)
                         if (!hasCachedInfo && downloadItem.playlistURL.isNullOrBlank()) {
-                            quickInfoJson = QuickInfoJson.write(context, downloadItem)
+                            // The transfer itself doesn't need yt-dlp, only the finishing does: when the app can
+                            // download the files from these links itself, it starts at once (below) and yt-dlp
+                            // takes the files when it's ready.
+                            val plan = if (nativeStartAllowed()) QuickInfoJson.planNative(
+                                downloadItem,
+                                sharedPreferences.getString("video_codec", "avc|h264") ?: "",
+                                sharedPreferences.getString("audio_language", "") ?: ""
+                            ) else null
+                            if (plan != null) {
+                                val dir = File(tempFileDir, NATIVE_DIR)
+                                runCatching { dir.deleteRecursively() }
+                                val files = LinkedHashMap<com.deniscerri.ytdl.database.models.Format, File>()
+                                plan.forEach { f -> files[f] = QuickInfoJson.nativeFile(dir, f) }
+                                quickInfoJson = QuickInfoJson.write(context, downloadItem, files)
+                                if (quickInfoJson != null) {
+                                    nativeParts = files.map { (f, file) ->
+                                        NativeTransfer.Part(f.format_id, f.url!!, QuickInfoJson.sizeOf(f), QuickInfoJson.headersFor(f), file)
+                                    }
+                                    // the connection to YouTube's server is opened while the rest gets ready
+                                    NativeTransfer.warmUp(nativeParts.first().url)
+                                }
+                            }
+                            if (quickInfoJson == null) quickInfoJson = QuickInfoJson.write(context, downloadItem)
                         }
                         when {
                             hasCachedInfo -> step(resources.getString(R.string.log_step_cached_info))
@@ -505,6 +542,65 @@ class DownloadWorker(
                         // YouTube asked yt-dlp to prove it isn't a bot: read the video once more with other
                         // player clients, which YouTube often still serves
                         var otherClients: String? = null
+
+                        // Start the transfer now, from the sheet's links; yt-dlp may still need seconds to be ready.
+                        val activeWatchdog = java.util.concurrent.atomic.AtomicReference<StallWatchdog?>(null)
+                        val nativePct = java.util.concurrent.atomic.AtomicReference(-1f)
+                        var nativeTransfer: NativeTransfer? = null
+                        var nativeThread: Thread? = null
+                        fun stopNative() {
+                            nativeTransfer?.cancel()
+                            runCatching { nativeThread?.join(3000) }
+                        }
+                        if (nativeParts.isNotEmpty()) {
+                            var lastNativeLogAt = 0L
+                            val firstBytes = java.util.concurrent.atomic.AtomicBoolean(false)
+                            val nativeTotal = nativeParts.sumOf { it.size }
+                            val nt = NativeTransfer(
+                                nativeParts,
+                                NativeTransfer.CONNECTIONS,
+                                onProgress = { doneBytes, totalBytes, bytesPerSecond, grew ->
+                                    val pct = if (totalBytes > 0) (doneBytes * 100f / totalBytes).coerceAtMost(100f) else 0f
+                                    nativePct.set(pct)
+                                    if (grew && firstBytes.compareAndSet(false, true)) {
+                                        noteStep(resources.getString(R.string.log_step_native_first_bytes, elapsed()))
+                                    }
+                                    val line = nativeProgressLine(pct, totalBytes, doneBytes, bytesPerSecond)
+                                    activeWatchdog.get()?.onLine(line, grew, pct)
+                                    lastShownProgress = pct.toInt()
+                                    WorkerEventBus.post(WorkerProgress(pct.toInt(), line, downloadItem.id, downloadItem.logID))
+                                    notificationUtil.updateDownloadNotification(
+                                        downloadItem.id.toInt(), line, pct.toInt(), 0,
+                                        downloadItem.title.ifEmpty { downloadItem.url },
+                                        NotificationUtil.DOWNLOAD_SERVICE_CHANNEL_ID
+                                    )
+                                    val now = System.currentTimeMillis()
+                                    if (now - lastNativeLogAt >= 3000 || doneBytes >= totalBytes) {
+                                        lastNativeLogAt = now
+                                        val stamped = "[${clock.format(Date(now))}] $line"
+                                        outputLines.append(stamped).append('\n')
+                                        synchronized(pendingLog) { pendingLog.append(stamped).append('\n') }
+                                        logString.append("$line\n")
+                                    }
+                                },
+                                onNote = { msg -> noteStep(resources.getString(R.string.log_step_native_conn_refused, msg)) }
+                            )
+                            nativeTransfer = nt
+                            noteStep(resources.getString(R.string.log_step_native_started,
+                                nativeParts.joinToString("+") { it.formatId }, NativeTransfer.CONNECTIONS))
+                            nativeThread = Thread({
+                                val t0 = System.currentTimeMillis()
+                                try {
+                                    nt.run()
+                                    noteStep(resources.getString(R.string.log_step_native_done,
+                                        humanBytes(nativeTotal), seconds1(System.currentTimeMillis() - t0)))
+                                } catch (e: Throwable) {
+                                    noteStep(resources.getString(R.string.log_step_native_failed, e.message ?: e.toString()))
+                                }
+                                if (logDownloads) CoroutineScope(Dispatchers.IO).launch { flushLog() }
+                            }, "mwyd-native").apply { start() }
+                        }
+
                         val response = run {
                             while (true) {
                                 val firstOutput = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -524,7 +620,7 @@ class DownloadWorker(
                                 val lastGrowthAt = java.util.concurrent.atomic.AtomicLong(0L)
                                 var maxProgress = 0f
                                 var attemptLaunchedAt = System.currentTimeMillis()
-                                val watchdog = StallWatchdog(
+                                val watchdog: StallWatchdog = StallWatchdog(
                                     startSilenceMs = if (attempt == 0) 75_000L else 150_000L,
                                     transferSilenceMs = 90_000L,
                                     onQuiet = { phase, quietMs ->
@@ -549,6 +645,7 @@ class DownloadWorker(
                                     }
                                 )
 
+                                activeWatchdog.set(watchdog)
                                 RuntimeManager.getInstance().destroyProcessById(downloadItem.id.toString())
                                 val result = try {
                                     RuntimeManager.getInstance().execute(
@@ -586,7 +683,9 @@ class DownloadWorker(
                                         }
 
                                         // video and audio count as one download from 0 to 100%
-                                        val (progress, fedLine) = combinedProgress.feed(rawProgress, rawLine)
+                                        val (fedProgress, fedLine) = combinedProgress.feed(rawProgress, rawLine)
+                                        // while the app downloads the files itself, yt-dlp's own lines don't move the bar back
+                                        val progress = maxOf(fedProgress, nativePct.get())
                                         val lineAt0 = System.currentTimeMillis()
                                         if (isProgressLine && progress > maxProgress) {
                                             maxProgress = progress
@@ -644,6 +743,8 @@ class DownloadWorker(
                                         }
                                     }
                                 } catch (e: Throwable) {
+                                    // a stopped or failed first run leaves nothing for the app's own transfer to hand over
+                                    if (attempt == 0) stopNative()
                                     if (e is RuntimeManager.CanceledException) throw e
                                     val stuck = stuckFor.get()
                                     val refusedLinks = linksRefused.get()
@@ -698,6 +799,7 @@ class DownloadWorker(
                                     watchdog.stop()
                                 }
                                 endPpStage(System.currentTimeMillis())
+                                stopNative()
                                 return@run result
                             }
                             throw IllegalStateException("unreachable")
@@ -1121,6 +1223,27 @@ private val ppTag = Regex("^\\[(\\w+)]")
 // YouTube won't serve these links
 private const val REFUSED_LINKS_LIMIT = 8
 private const val REFUSED_QUIET_MS = 15_000L
+
+// where the app downloads files itself, inside a download's own working folder
+private const val NATIVE_DIR = "mwyd-native"
+
+private fun humanBytes(b: Long): String {
+    val units = arrayOf("B", "KiB", "MiB", "GiB", "TiB")
+    var v = b.toDouble()
+    var i = 0
+    while (v >= 1024 && i < units.size - 1) { v /= 1024; i++ }
+    return String.format(Locale.US, "%.2f%s", v, units[i])
+}
+
+/** The same shape as yt-dlp's own progress lines, so the card and the log read them alike. */
+private fun nativeProgressLine(pct: Float, total: Long, done: Long, bytesPerSecond: Long): String {
+    val eta = if (bytesPerSecond > 0) {
+        val s = (total - done).coerceAtLeast(0) / bytesPerSecond
+        if (s >= 3600) String.format(Locale.US, "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
+        else String.format(Locale.US, "%02d:%02d", s / 60, s % 60)
+    } else "Unknown"
+    return String.format(Locale.US, "[download] %5.1f%% of %s at %s/s ETA %s", pct, humanBytes(total), humanBytes(bytesPerSecond), eta)
+}
 
 // "Sign in to confirm you're not a bot" (YouTube writes it with a curly apostrophe)
 private val BOT_CHECK = Regex("confirm you.re not a bot", RegexOption.IGNORE_CASE)

@@ -104,6 +104,52 @@ SPLIT_MAX_CHUNK = 8 << 20          # or bigger than 8 MiB
 SPLIT_CONNECTIONS = 10             # at least this many ranges in flight, shared by video and audio
 
 
+# Files the app downloads itself. On a phone the app can start the transfer from the links the download
+# sheet already has before this program is even ready; such a format comes with protocol "mwyd_local"
+# and the path the app writes it to. yt-dlp waits here until the app has the whole file ("<path>.done")
+# and takes it by renaming it; the merge and the rest go on as usual. "<path>.failed" means the app
+# couldn't download it, and this run ends with an error so that the app tries the usual way.
+import shutil  # noqa: E402
+import time  # noqa: E402
+
+from yt_dlp import downloader as _downloader  # noqa: E402
+from yt_dlp.downloader.common import FileDownloader  # noqa: E402
+from yt_dlp.utils import DownloadError  # noqa: E402
+
+
+class MwydLocalFD(FileDownloader):
+    def real_download(self, filename, info_dict):
+        src = info_dict.get('mwyd_local')
+        if not src:
+            raise DownloadError('no file from the app for this format')
+        done, failed = src + '.done', src + '.failed'
+        self.to_screen(f'[download] Destination: {filename}')
+        while not os.path.exists(done):
+            if os.path.exists(failed):
+                raise DownloadError('the app could not download this file itself')
+            time.sleep(0.1)
+        os.makedirs(os.path.dirname(os.path.abspath(filename)) or '.', exist_ok=True)
+        try:
+            os.replace(src, filename)
+        except OSError:
+            shutil.move(src, filename)
+        for marker in (done, failed):
+            try:
+                os.remove(marker)
+            except OSError:
+                pass
+        self._hook_progress({
+            'filename': filename,
+            'status': 'finished',
+            'total_bytes': os.path.getsize(filename),
+            'downloaded_bytes': os.path.getsize(filename),
+        }, info_dict)
+        return True
+
+
+_downloader.PROTOCOL_MAP['mwyd_local'] = MwydLocalFD
+
+
 def _filesize(fmt):
     size = fmt.get('filesize')
     if not size:
