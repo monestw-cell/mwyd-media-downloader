@@ -392,7 +392,7 @@ class DownloadWorker(
                         // The sheet already resolved every stream with NewPipe. Hand those links to yt-dlp
                         // so it doesn't repeat the whole extraction before the transfer can start.
                         val hasCachedInfo = downloadItem.playlistURL.isNullOrBlank() && ytdlpUtil.hasFreshInfoJson(downloadItem.url)
-                        if (!hasCachedInfo && downloadItem.playlistURL.isNullOrBlank()) {
+                        if (downloadItem.playlistURL.isNullOrBlank()) {
                             // The transfer itself doesn't need yt-dlp, only the finishing does: when the app can
                             // download the files from these links itself, it starts at once (below) and yt-dlp
                             // takes the files when it's ready.
@@ -415,11 +415,11 @@ class DownloadWorker(
                                     NativeTransfer.warmUp(nativeParts.first().url)
                                 }
                             }
-                            if (quickInfoJson == null) quickInfoJson = QuickInfoJson.write(context, downloadItem)
+                            if (quickInfoJson == null && !hasCachedInfo) quickInfoJson = QuickInfoJson.write(context, downloadItem)
                         }
                         when {
+                            nativeParts.isNotEmpty() || (quickInfoJson != null && !hasCachedInfo) -> step(resources.getString(R.string.log_step_quick_info))
                             hasCachedInfo -> step(resources.getString(R.string.log_step_cached_info))
-                            quickInfoJson != null -> step(resources.getString(R.string.log_step_quick_info))
                         }
 
                         // Without usable links, wait for the extraction the sheet started instead of

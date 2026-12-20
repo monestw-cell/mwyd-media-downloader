@@ -1147,7 +1147,11 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
                 val infoJsonFile = getInfoJsonFile(infoJsonURL)
                 // If resuming a partial download, don't use stale cached info.json (stream URLs might be expired/forbidden)
                 val isResuming = downDir.exists() && (downDir.listFiles()?.any { it.name.endsWith(".part") || it.name.endsWith(".ytdl") } == true)
-                if (!isResuming && infoJsonFile != null && infoJsonFile.length() > 0 && System.currentTimeMillis() - infoJsonFile.lastModified() <= INFO_JSON_MAX_AGE_MS) {
+                val nativeInfo = quickInfoJson?.name?.endsWith(QuickInfoJson.NATIVE_SUFFIX) == true
+                if (!isResuming && nativeInfo && quickInfoJson!!.isFile && quickInfoJson.length() > 0) {
+                    // the app downloads these files itself; yt-dlp only takes them and finishes
+                    request.addOption("--load-info-json", quickInfoJson.absolutePath)
+                } else if (!isResuming && infoJsonFile != null && infoJsonFile.length() > 0 && System.currentTimeMillis() - infoJsonFile.lastModified() <= INFO_JSON_MAX_AGE_MS) {
                     request.addOption("--load-info-json", infoJsonFile.absolutePath)
                 }else if (!isResuming && quickInfoJson != null && quickInfoJson.isFile && quickInfoJson.length() > 0) {
                     // yt-dlp falls back to the page URL by itself if these links are refused
@@ -1183,6 +1187,11 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
                 var abrSort = ""
 
                 var audioQualityId : String = downloadItem.format.format_id
+                // m4a asked for and an opus file picked: take the m4a file of the same track, which only
+                // needs copying instead of re-encoding
+                downloadItem.allFormats.firstOrNull { it.format_id == audioQualityId }?.let { picked ->
+                    QuickInfoJson.sameTrackFor(downloadItem, picked, downloadItem.container)?.let { audioQualityId = it.format_id }
+                }
                 if (audioQualityId.isBlank() || listOf("0", context.getString(R.string.best_quality), "ba", "best", "", context.getString(
                         R.string.worst_quality), "wa", "worst").contains(audioQualityId)){
                     audioQualityId = "ba/b"

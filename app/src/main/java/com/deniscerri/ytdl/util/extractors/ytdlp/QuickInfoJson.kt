@@ -31,6 +31,9 @@ object QuickInfoJson {
     private const val MIN_LINK_LIFETIME_S = 15 * 60L
     private const val MAX_FILE_AGE_MS = 1000L * 60 * 60
 
+    /** Name ending of an info json whose files the app downloads itself. */
+    const val NATIVE_SUFFIX = "_native.info.json"
+
     private val muxedItags = setOf("17", "18", "22", "36", "43", "59", "78")
 
     private fun dir(context: Context) = File(context.cacheDir, "quick_info").apply { mkdirs() }
@@ -84,7 +87,8 @@ object QuickInfoJson {
             when (item.type) {
                 DownloadType.audio -> {
                     val exact = audios.firstOrNull { it.format_id == wanted }
-                    listOf(exact ?: bestAudio() ?: return null)
+                    val pick = exact ?: bestAudio() ?: return null
+                    listOf(sameTrackFor(item, pick, item.container)?.takeIf { s -> usable.contains(s) } ?: pick)
                 }
                 DownloadType.video -> {
                     val prefs = item.videoPreferences
@@ -114,6 +118,28 @@ object QuickInfoJson {
             }
         }.getOrNull()
     }
+
+    /**
+     * The same audio track in the container the user asked for, when the link list has it: an
+     * m4a download made from the opus (webm) file has to be re-encoded, which on a phone takes
+     * longer than the download, while the m4a file of the same track only needs copying.
+     */
+    fun sameTrackFor(item: DownloadItem, f: Format?, container: String): Format? {
+        if (f == null) return null
+        val wantsM4a = container.equals("m4a", true) || container.equals("aac", true)
+        if (!wantsM4a || !isAudioOnly(f) || isAacLike(f)) return f
+        val track = f.format_id.substringAfter("-", "")
+        val sameTrack = item.allFormats.filter { c ->
+            isAudioOnly(c) && isAacLike(c) && !c.url.isNullOrBlank() &&
+                c.format_id.substringAfter("-", "") == track &&
+                (c.lang.isNullOrBlank() || f.lang.isNullOrBlank() || c.lang == f.lang) &&
+                trackRank(c) == trackRank(f)
+        }
+        return sameTrack.maxByOrNull { rateOf(it) } ?: f
+    }
+
+    private fun isAacLike(f: Format) = f.acodec.startsWith("mp4a", true) || f.acodec.contains("aac", true) ||
+        f.container.equals("m4a", true) || f.url?.contains("mime=audio%2Fmp4") == true
 
     private val genericHeight = Regex("^(\\d{3,4})p_mwydgeneric$")
 
@@ -193,7 +219,8 @@ object QuickInfoJson {
                 put("formats", formats)
             }
 
-            val file = File(dir(context), "${id}_${System.currentTimeMillis()}.info.json")
+            val suffix = if (native != null) NATIVE_SUFFIX else ".info.json"
+            val file = File(dir(context), "${id}_${System.currentTimeMillis()}$suffix")
             file.writeText(json.toString())
             cleanup(context, keep = file)
             file
