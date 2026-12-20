@@ -40,20 +40,27 @@ jobs:
     - name: Build Release APK
       run: ./gradlew assembleGithubRelease --no-daemon
 
-    - name: Find Built APK
+    - name: Find Built APKs
       run: |
-        APK_PATH=$(find app/build/outputs/apk/github/release -name "*.apk" | head -n 1)
-        echo "Found APK: $APK_PATH"
-        echo "APK_PATH=$APK_PATH" >> $GITHUB_ENV
-        VERSION=$(basename "$APK_PATH" | sed -E 's/^MWYD-(.*)-github-release\.apk$/\1/')
-        case "$VERSION" in *.apk|"") echo "Could not read the version from $APK_PATH"; exit 1;; esac
+        DIR=app/build/outputs/apk/github/release
+        ls -la "$DIR"
+        MODERN=$(find "$DIR" -name "*arm64-v8a*.apk" | head -n 1)
+        OLD=$(find "$DIR" -name "*armeabi-v7a*.apk" | head -n 1)
+        [ -n "$MODERN" ] && [ -n "$OLD" ] || { echo "Missing one of the two APKs"; exit 1; }
+        VERSION=$(basename "$MODERN" | sed -E 's/^MWYD-([0-9][^-]*)-.*$/\1/')
+        case "$VERSION" in *.apk|"") echo "Could not read the version from $MODERN"; exit 1;; esac
+        mkdir -p out
+        # "modern"/"old" for people; the ABI and "github" stay in the name for the in-app updater
+        cp "$MODERN" "out/MWYD-$VERSION-modern-arm64-v8a-github.apk"
+        cp "$OLD" "out/MWYD-$VERSION-old-armeabi-v7a-github.apk"
+        ls -la out
         echo "VERSION=$VERSION" >> $GITHUB_ENV
 
     - name: Upload Artifact Build
       uses: actions/upload-artifact@v4
       with:
-        name: mwyd-downloader-apk
-        path: ${{ env.APK_PATH }}
+        name: mwyd-downloader-apks
+        path: out/*.apk
         if-no-files-found: error
         retention-days: 7
 
@@ -63,11 +70,10 @@ jobs:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         GH_REPO: ${{ github.repository }}
       run: |
-        cp "$APK_PATH" "MWYD-$VERSION.apk"
         if gh release view "v$VERSION" >/dev/null 2>&1; then
-          gh release upload "v$VERSION" "MWYD-$VERSION.apk" --clobber
+          gh release upload "v$VERSION" out/*.apk --clobber
         else
-          gh release create "v$VERSION" "MWYD-$VERSION.apk" \
+          gh release create "v$VERSION" out/*.apk \
             --target "$GITHUB_SHA" \
             --title "MWYD $VERSION" \
             --notes-file .github/release-notes.md

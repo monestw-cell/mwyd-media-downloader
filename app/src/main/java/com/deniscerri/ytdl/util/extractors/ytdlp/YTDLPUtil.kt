@@ -743,7 +743,10 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
 
         try {
             val response = RuntimeManager.getInstance().execute(request)
-            return response.out.replace(FileUtil.getCacheDownloadsPath(context) + "/${item.id}/", "").trim()
+            val stage = FileUtil.getStageDir(context, item)?.absolutePath
+            return response.out.replace(FileUtil.getCacheDownloadsPath(context) + "/${item.id}/", "")
+                .let { out -> if (stage != null) out.replace("$stage/", "") else out }
+                .trim()
         } catch (ex: Exception) {
             return ex.message ?: ""
         }
@@ -781,7 +784,8 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
     }
 
 
-    private fun YTDLRequest.setYoutubeExtractorArgs(url: String?) {
+    /** @param playerClientsOverride YouTube player clients to use instead of the configured ones */
+    private fun YTDLRequest.setYoutubeExtractorArgs(url: String?, playerClientsOverride: String? = null) {
         val extractorArgs = mutableListOf<String>()
         val playerClients = mutableSetOf<String>()
         val poTokens = mutableListOf<String>()
@@ -841,6 +845,10 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
             }
         }
 
+        if (!playerClientsOverride.isNullOrBlank()) {
+            playerClients.clear()
+            playerClients.addAll(playerClientsOverride.split(",").map { it.trim() }.filter { it.isNotEmpty() })
+        }
         if (playerClients.isNotEmpty()){
             extractorArgs.add("player_client=${playerClients.joinToString(",")}")
         }
@@ -905,7 +913,7 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
      * (see [QuickInfoJson]). Used when no yt-dlp info json is cached, so the download skips
      * yt-dlp's own extraction and starts transferring right away.
      */
-    fun buildYTDLRequest(downloadItem: DownloadItem, quickInfoJson: File? = null) : YTDLRequest {
+    fun buildYTDLRequest(downloadItem: DownloadItem, quickInfoJson: File? = null, playerClients: String? = null) : YTDLRequest {
         var useItemURL = sharedPreferences.getBoolean("use_itemurl_instead_playlisturl", false)
         // for /releases youtube channel playlists that have playlists inside of them, cant use indexing or match filter id, so download on its own
         if (downloadItem.url.isYoutubeURL() && downloadItem.url.getIDFromYoutubeURL() == null) {
@@ -1123,7 +1131,7 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
             }
 
             if (downloadItem.url.isYoutubeURL()) {
-                ytDlRequest.setYoutubeExtractorArgs(downloadItem.url)
+                ytDlRequest.setYoutubeExtractorArgs(downloadItem.url, playerClients)
             }
 
             /*
@@ -1139,7 +1147,11 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
                 val infoJsonFile = getInfoJsonFile(infoJsonURL)
                 // If resuming a partial download, don't use stale cached info.json (stream URLs might be expired/forbidden)
                 val isResuming = downDir.exists() && (downDir.listFiles()?.any { it.name.endsWith(".part") || it.name.endsWith(".ytdl") } == true)
-                if (!isResuming && infoJsonFile != null && infoJsonFile.length() > 0 && System.currentTimeMillis() - infoJsonFile.lastModified() <= INFO_JSON_MAX_AGE_MS) {
+                val nativeInfo = quickInfoJson?.name?.endsWith(QuickInfoJson.NATIVE_SUFFIX) == true
+                if (!isResuming && nativeInfo && quickInfoJson!!.isFile && quickInfoJson.length() > 0) {
+                    // the app downloads these files itself; yt-dlp only takes them and finishes
+                    request.addOption("--load-info-json", quickInfoJson.absolutePath)
+                } else if (!isResuming && infoJsonFile != null && infoJsonFile.length() > 0 && System.currentTimeMillis() - infoJsonFile.lastModified() <= INFO_JSON_MAX_AGE_MS) {
                     request.addOption("--load-info-json", infoJsonFile.absolutePath)
                 }else if (!isResuming && quickInfoJson != null && quickInfoJson.isFile && quickInfoJson.length() > 0) {
                     // yt-dlp falls back to the page URL by itself if these links are refused
@@ -1175,6 +1187,11 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
                 var abrSort = ""
 
                 var audioQualityId : String = downloadItem.format.format_id
+                // m4a asked for and an opus file picked: take the m4a file of the same track, which only
+                // needs copying instead of re-encoding
+                downloadItem.allFormats.firstOrNull { it.format_id == audioQualityId }?.let { picked ->
+                    QuickInfoJson.sameTrackFor(downloadItem, picked, downloadItem.container)?.let { audioQualityId = it.format_id }
+                }
                 if (audioQualityId.isBlank() || listOf("0", context.getString(R.string.best_quality), "ba", "best", "", context.getString(
                         R.string.worst_quality), "wa", "worst").contains(audioQualityId)){
                     audioQualityId = "ba/b"
@@ -1673,7 +1690,15 @@ class YTDLPUtil(private val context: Context, private val commandTemplateDao: Co
                     request.addOption("--ppa", "CopyStream:$copyStream")
                 }
 
-                request.addOption("-P", downDir.absolutePath)
+                // the parts download into the cache; the finished video is written straight into the download
+                // folder (a hidden folder in it), so saving it at the end is a rename instead of a full copy
+                val stageDir = if (downDir.absolutePath.startsWith(FileUtil.getCacheDownloadsPath(context))) FileUtil.getStageDir(context, downloadItem) else null
+                if (stageDir != null) {
+                    request.addOption("-P", "home:${stageDir.absolutePath}")
+                    request.addOption("-P", "temp:${downDir.absolutePath}")
+                } else {
+                    request.addOption("-P", downDir.absolutePath)
+                }
 
                 if (downloadItem.videoPreferences.splitByChapters  && downloadItem.downloadSections.isBlank()){
                     request.addOption("--split-chapters")

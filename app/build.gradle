@@ -12,7 +12,7 @@ def properties = new Properties()
 def versionMajor = 1
 def versionMinor = 8
 def versionPatch = 9
-def versionBuild = 4 // MWYD release
+def versionBuild = 5 // MWYD release
 //WHEN RELEASING BETA KEEP THE SAME VERSION AS LATEST STABLE, SO USERS CAN DOWNGRADE
 def isBeta = false
 
@@ -60,10 +60,6 @@ android {
         }
 
         vectorDrawables.generatedDensities = []
-
-        ndk {
-            abiFilters 'arm64-v8a'
-        }
 
         resourceConfigurations += ['en', 'ar']
     }
@@ -143,9 +139,15 @@ android {
         jvmTarget = '17'
     }
 
+    // Two APKs: arm64-v8a for today's phones, armeabi-v7a for older ones and phones that run a
+    // 32-bit Android on a 64-bit chip (Galaxy A10, A11, A02...). Each carries only its own Python,
+    // ffmpeg, aria2c and QuickJS, so each is about half the size of one APK with both.
     splits {
         abi {
-            enable false
+            enable true
+            reset()
+            include 'arm64-v8a', 'armeabi-v7a'
+            universalApk false
         }
     }
     composeOptions {

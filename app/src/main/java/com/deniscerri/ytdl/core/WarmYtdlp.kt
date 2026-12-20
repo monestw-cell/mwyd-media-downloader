@@ -85,6 +85,9 @@ object WarmYtdlp {
         }
     }
 
+    /** The script itself, which can also run one download without the server ("--once"). */
+    fun script(): File? = scriptFile
+
     /** Where the running server loaded yt-dlp from (the unpacked folder or the zip). */
     fun loadedFrom(): String? = readyEntry
 
@@ -163,7 +166,7 @@ object WarmYtdlp {
      * Runs yt-dlp with these arguments in a fork of the warm server. Returns null when that is not
      * possible right now, so the caller runs yt-dlp the normal way.
      */
-    fun launch(args: List<String>, mergeErrors: Boolean): Process? {
+    fun launch(args: List<String>, mergeErrors: Boolean, noSplit: Boolean = false): Process? {
         val sock = socketFile ?: return null
         if (server == null || readySignature == null) return null
         val opened = mutableListOf<FileDescriptor>()
@@ -175,7 +178,9 @@ object WarmYtdlp {
             errPipe?.let { opened.addAll(it) }
             socket.connect(LocalSocketAddress(sock.absolutePath, LocalSocketAddress.Namespace.FILESYSTEM))
             socket.soTimeout = 5000
-            val request = JSONObject().put("args", JSONArray(args)).toString() + "\n"
+            val request = JSONObject().put("args", JSONArray(args)).apply {
+                if (noSplit) put("nosplit", true)
+            }.toString() + "\n"
             val sendFds: Array<FileDescriptor> = if (errPipe != null) arrayOf(outPipe[1], errPipe[1]) else arrayOf(outPipe[1])
             socket.setFileDescriptorsForSend(sendFds)
             socket.outputStream.write(request.toByteArray(Charsets.UTF_8))
