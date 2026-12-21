@@ -37,8 +37,43 @@ jobs:
         [ -f "$KS" ] || keytool -genkeypair -v -keystore "$KS" -storepass android -alias androiddebugkey \
           -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 
+    # MWYD's own signing key, kept only as repository secrets, so every build can be installed over
+    # the one before. Until the secrets are added, builds keep the key made on this runner.
+    - name: Use the MWYD signing key
+      env:
+        KS_B64: ${{ secrets.MWYD_KEYSTORE_BASE64 }}
+        KS_PASS: ${{ secrets.MWYD_KEYSTORE_PASSWORD }}
+        KEY_ALIAS: ${{ secrets.MWYD_KEY_ALIAS }}
+        KEY_PASS: ${{ secrets.MWYD_KEY_PASSWORD }}
+      run: |
+        if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ] || [ -z "$KEY_ALIAS" ]; then
+          echo "::warning::No MWYD signing key in the repository secrets yet, so this build is signed with a key made on this runner and can't be installed over another build."
+          exit 0
+        fi
+        printf '%s' "$KS_B64" | base64 -d > "$RUNNER_TEMP/mwyd-release.keystore"
+        {
+          echo "signingConfig.storeFile=$RUNNER_TEMP/mwyd-release.keystore"
+          echo "signingConfig.storePassword=$KS_PASS"
+          echo "signingConfig.keyAlias=$KEY_ALIAS"
+          echo "signingConfig.keyPassword=${KEY_PASS:-$KS_PASS}"
+        } > keystore.properties
+        echo "MWYD_SIGNED=1" >> "$GITHUB_ENV"
+
     - name: Build Release APK
       run: ./gradlew assembleGithubRelease --no-daemon
+
+    - name: Check the signing key
+      run: |
+        APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+        for f in app/build/outputs/apk/github/release/*.apk; do
+          echo "== $(basename "$f")"
+          "$APKSIGNER" verify --print-certs "$f" | grep -E "DN:|SHA-256" || true
+          if [ "${MWYD_SIGNED:-0}" = "1" ] && "$APKSIGNER" verify --print-certs "$f" | grep -q "CN=Android Debug"; then
+            echo "::error::$(basename "$f") is signed with a debug key although the MWYD key is set"
+            exit 1
+          fi
+        done
+        rm -f "$RUNNER_TEMP/mwyd-release.keystore" keystore.properties
 
     - name: Find Built APKs
       run: |
