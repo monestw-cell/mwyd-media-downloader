@@ -70,8 +70,10 @@ jobs:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         GH_REPO: ${{ github.repository }}
       run: |
+        # A release is published only when the version is new. A push that keeps the same
+        # version never touches the files of a release that is already out.
         if gh release view "v$VERSION" >/dev/null 2>&1; then
-          gh release upload "v$VERSION" out/*.apk --clobber
+          echo "Release v$VERSION already exists; leaving its files as they are."
         else
           gh release create "v$VERSION" out/*.apk \
             --target "$GITHUB_SHA" \
