@@ -133,6 +133,27 @@ class DownloadWorker(
      * Whether the app may download a YouTube video's files itself (see NativeTransfer): not when the
      * user routes downloads through a proxy, IPv4 only, aria2c or a speed limit, which only yt-dlp knows.
      */
+    /**
+     * Reads the video's links with NewPipe (as the download sheet does) when the item has none.
+     * NewPipe asks YouTube the way its own app does, so it often still gets the links when YouTube
+     * asks yt-dlp to prove it isn't a bot. True when the item can now use them.
+     */
+    private fun readLinksWithNewPipe(item: DownloadItem): Boolean {
+        val found = java.util.concurrent.atomic.AtomicReference<List<com.deniscerri.ytdl.database.models.Format>?>(null)
+        val t = Thread({
+            runCatching { com.deniscerri.ytdl.util.extractors.newpipe.NewPipeUtil(context).getFormats(item.url).getOrNull() }
+                .getOrNull()?.let { found.set(it) }
+        }, "mwyd-newpipe-links")
+        t.start()
+        runCatching { t.join(NEWPIPE_LINKS_TIMEOUT_MS) }
+        val formats = found.get()?.takeIf { it.isNotEmpty() } ?: return false
+        val before = item.allFormats
+        item.allFormats = formats.toMutableList()
+        if (QuickInfoJson.canUse(item)) return true
+        item.allFormats = before
+        return false
+    }
+
     private fun nativeStartAllowed(): Boolean {
         val prefs = PreferenceManager.getDefaultSharedPreferences(context)
         return prefs.getBoolean("mwyd_native_start", true) &&
@@ -313,6 +334,8 @@ class DownloadWorker(
                     var quickInfoJson: File? = null
                     // the files the app downloads itself, without waiting for yt-dlp (see NativeTransfer)
                     var nativeParts: List<NativeTransfer.Part> = emptyList()
+                    // the links were read with NewPipe in the worker (once per download)
+                    var newPipeTried = false
                     val clock = SimpleDateFormat("HH:mm:ss", Locale.US)
                     fun elapsed(): String = String.format(Locale.US, "%.1fs", (System.currentTimeMillis() - startedAt) / 1000.0)
                     val outputLines = StringBuffer()
@@ -392,6 +415,16 @@ class DownloadWorker(
                         // The sheet already resolved every stream with NewPipe. Hand those links to yt-dlp
                         // so it doesn't repeat the whole extraction before the transfer can start.
                         val hasCachedInfo = downloadItem.playlistURL.isNullOrBlank() && ytdlpUtil.hasFreshInfoJson(downloadItem.url)
+                        // No links from the sheet (shared straight to download, or the sheet couldn't read
+                        // them): read them with NewPipe first. yt-dlp's own reading is slower and is the one
+                        // YouTube more often stops with "confirm you're not a bot".
+                        if (!hasCachedInfo && downloadItem.playlistURL.isNullOrBlank() &&
+                            !QuickInfoJson.canUse(downloadItem) && QuickInfoJson.eligible(downloadItem)) {
+                            newPipeTried = true
+                            step(resources.getString(R.string.log_step_newpipe_links))
+                            val got = readLinksWithNewPipe(downloadItem)
+                            step(resources.getString(if (got) R.string.log_step_newpipe_links_ok else R.string.log_step_newpipe_links_failed, elapsed()))
+                        }
                         if (downloadItem.playlistURL.isNullOrBlank()) {
                             // The transfer itself doesn't need yt-dlp, only the finishing does: when the app can
                             // download the files from these links itself, it starts at once (below) and yt-dlp
@@ -749,6 +782,29 @@ class DownloadWorker(
                                     val stuck = stuckFor.get()
                                     val refusedLinks = linksRefused.get()
                                     if (botCheck.get() || BOT_CHECK.containsMatchIn(e.message ?: "")) {
+                                        // first: the links as NewPipe reads them, which YouTube often still gives
+                                        if (!newPipeTried && QuickInfoJson.eligible(downloadItem)) {
+                                            newPipeTried = true
+                                            noteStep(resources.getString(R.string.log_step_bot_check_newpipe))
+                                            val viaNewPipe = if (readLinksWithNewPipe(downloadItem)) QuickInfoJson.write(context, downloadItem) else null
+                                            if (viaNewPipe != null) {
+                                                attempt++
+                                                clearDir(tempFileDir)
+                                                stageDir?.let { d -> clearDir(d) }
+                                                QuickInfoJson.delete(quickInfoJson)
+                                                quickInfoJson = viaNewPipe
+                                                val retryRequest = ytdlpUtil.buildYTDLRequest(downloadItem, viaNewPipe)
+                                                request = retryRequest
+                                                commandString = ytdlpUtil.parseYTDLRequestString(retryRequest)
+                                                synchronized(pendingLog) { pendingLog.append("Command:\n$commandString \n\n") }
+                                                outputLines.append("\n")
+                                                lastShownProgress = 0
+                                                showStage(resources.getString(R.string.download_stage_retrying))
+                                                if (logDownloads) flushLog()
+                                                continue
+                                            }
+                                            noteStep(resources.getString(R.string.log_step_newpipe_links_failed, elapsed()))
+                                        }
                                         if (otherClients != null) {
                                             // other clients were asked too: only the user can change this (network, sign-in)
                                             throw IllegalStateException(resources.getString(R.string.download_youtube_bot_check), e)
@@ -1226,6 +1282,9 @@ private const val REFUSED_QUIET_MS = 15_000L
 
 // where the app downloads files itself, inside a download's own working folder
 private const val NATIVE_DIR = "mwyd-native"
+
+// how long the worker waits for NewPipe to read a video's links
+private const val NEWPIPE_LINKS_TIMEOUT_MS = 25_000L
 
 private fun humanBytes(b: Long): String {
     val units = arrayOf("B", "KiB", "MiB", "GiB", "TiB")

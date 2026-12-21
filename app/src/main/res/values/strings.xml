@@ -621,6 +621,10 @@
     <string name="log_step_retry_fresh_links">Trying again with links read fresh from YouTube</string>
     <string name="log_step_links_refused">YouTube refused the saved video links (HTTP 403), so the download was stopped</string>
     <string name="log_step_bot_check_retry">YouTube asked to confirm this isn\'t a bot, so trying once more with other player clients (tv_simply, web_embedded, tv, mweb)</string>
+    <string name="log_step_newpipe_links">No links from the sheet, so reading them with NewPipe before yt-dlp</string>
+    <string name="log_step_newpipe_links_ok">NewPipe got the links after %1$s</string>
+    <string name="log_step_newpipe_links_failed">NewPipe couldn\'t get the links (after %1$s), so yt-dlp reads them</string>
+    <string name="log_step_bot_check_newpipe">YouTube asked to confirm this isn\'t a bot, so trying the links NewPipe reads</string>
     <string name="log_step_first_refused">YouTube refused the first request (HTTP 403); watching whether it keeps refusing</string>
     <string name="log_step_native_started">The app started downloading %1$s itself from the sheet\'s links (%2$d connections), without waiting for yt-dlp</string>
     <string name="log_step_native_first_bytes">First data arrived after %1$s</string>

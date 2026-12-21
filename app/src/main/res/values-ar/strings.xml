@@ -615,6 +615,10 @@
     <string name="log_step_retry_fresh_links">محاولة ثانية بروابط جديدة من يوتيوب</string>
     <string name="log_step_links_refused">يوتيوب رفض روابط الفيديو المحفوظة (403)، فانوقف التنزيل</string>
     <string name="log_step_bot_check_retry">يوتيوب طلب تأكيد إنه مش روبوت، فمحاولة كمان مرة بطريقة قراءة ثانية (tv_simply, web_embedded, tv, mweb)</string>
+    <string name="log_step_newpipe_links">ما في روابط من النافذة، فبقرأها بـ NewPipe قبل yt-dlp</string>
+    <string name="log_step_newpipe_links_ok">NewPipe جاب الروابط بعد %1$s</string>
+    <string name="log_step_newpipe_links_failed">NewPipe ما قدر يجيب الروابط (بعد %1$s)، فـ yt-dlp بيقرأها</string>
+    <string name="log_step_bot_check_newpipe">يوتيوب طلب تأكيد إنه مش روبوت، فبجرّب روابط NewPipe</string>
     <string name="log_step_first_refused">يوتيوب رفض أول طلب (403)، وبراقب إذا الرفض رح يستمر</string>
     <string name="log_step_native_started">التطبيق بلّش ينزّل %1$s بنفسه من روابط النافذة (%2$d اتصال)، بدون ما يستنى yt-dlp</string>
     <string name="log_step_native_first_bytes">أول بيانات وصلت بعد %1$s</string>

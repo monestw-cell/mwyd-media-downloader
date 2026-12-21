@@ -44,6 +44,16 @@ object QuickInfoJson {
      * cut sections, playlists) keeps the normal path.
      */
     fun canUse(item: DownloadItem): Boolean {
+        if (!eligible(item)) return false
+        val usable = item.allFormats.filter { isUsableUrl(it.url) }
+        if (usable.isEmpty()) return false
+        if (item.type == DownloadType.video && usable.none { it.vcodec.isNotBlank() && it.vcodec != "none" }) return false
+        if (usable.none { isAudioOnly(it) } && usable.none { muxedItags.contains(baseItag(it)) }) return false
+        return true
+    }
+
+    /** True when the item could use links read by NewPipe, if it had them (see [canUse]). */
+    fun eligible(item: DownloadItem): Boolean {
         if (!item.url.isYoutubeURL() || item.url.getIDFromYoutubeURL() == null) return false
         if (!item.playlistURL.isNullOrBlank()) return false
         if (item.type != DownloadType.video && item.type != DownloadType.audio) return false
@@ -54,10 +64,6 @@ object QuickInfoJson {
         } else if (item.audioPreferences.splitByChapters) {
             return false
         }
-        val usable = item.allFormats.filter { isUsableUrl(it.url) }
-        if (usable.isEmpty()) return false
-        if (item.type == DownloadType.video && usable.none { it.vcodec.isNotBlank() && it.vcodec != "none" }) return false
-        if (usable.none { isAudioOnly(it) } && usable.none { muxedItags.contains(baseItag(it)) }) return false
         return true
     }
 
