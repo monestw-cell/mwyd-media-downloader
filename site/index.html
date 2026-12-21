@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MWYD — نزّل الفيديو والصوت على أندرويد</title>
+<meta name="description" content="MWYD تطبيق أندرويد مجاني ومفتوح المصدر وبدون إعلانات لتنزيل الفيديو والصوت من يوتيوب ومواقع كثيرة غيره.">
+<meta name="theme-color" content="#0A0A0A">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<meta property="og:title" content="MWYD — نزّل الفيديو والصوت على أندرويد">
+<meta property="og:description" content="مجاني، مفتوح المصدر، وبدون إعلانات.">
+<style>
+
+:root{
+  --bg:#0A0A0A; --bg2:#111111; --card:#141414; --line:#262626; --line2:#333;
+  --text:#F5F5F2; --muted:#A3A3A0; --dim:#737370;
+  --lime:#D4FF3A; --lime-ink:#0A0A0A; --lime-soft:rgba(212,255,58,.10);
+  --r:18px; --max:1120px;
+  --sans:"IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;
+  --display:"Space Grotesk","IBM Plex Sans Arabic",system-ui,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);line-height:1.65;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:inherit;text-decoration:none}
+.wrap{max-width:var(--max);margin:0 auto;padding:0 22px}
+.mono{font-family:var(--display);letter-spacing:.01em}
+.ltr{direction:ltr;unicode-bidi:isolate;display:inline-block}
+
+/* grid background */
+.grid-bg{position:absolute;inset:0;pointer-events:none;
+  background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);
+  background-size:56px 56px;opacity:.35;
+  -webkit-mask-image:radial-gradient(ellipse 70% 60% at 50% 30%,#000 20%,transparent 75%);
+          mask-image:radial-gradient(ellipse 70% 60% at 50% 30%,#000 20%,transparent 75%)}
+
+/* header */
+header{position:sticky;top:0;z-index:20;background:rgba(10,10,10,.78);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.nav{display:flex;align-items:center;justify-content:space-between;height:64px}
+.brand{display:flex;align-items:center;gap:10px;font-family:var(--display);font-weight:700;font-size:20px;letter-spacing:.04em}
+.brand img{width:34px;height:34px;border-radius:9px;border:1px solid var(--line)}
+.nav-links{display:flex;align-items:center;gap:6px}
+.nav-links a.txt{color:var(--muted);font-size:15px;padding:8px 12px;border-radius:10px}
+.nav-links a.txt:hover{color:var(--text);background:var(--bg2)}
+.lang{font-family:var(--sans);font-weight:500;font-size:14px;color:var(--text);background:var(--bg2);border:1px solid var(--line2);border-radius:10px;padding:7px 12px;cursor:pointer}
+.lang:hover{border-color:var(--lime);color:var(--lime)}
+@media (max-width:700px){.nav-links a.txt{display:none}}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;font-family:var(--sans);font-weight:700;font-size:17px;border-radius:14px;padding:15px 24px;border:1px solid transparent;cursor:pointer;transition:transform .15s,box-shadow .2s,background .2s}
+.btn svg{width:20px;height:20px;flex:none}
+.btn-lime{background:var(--lime);color:var(--lime-ink);box-shadow:0 0 0 0 rgba(212,255,58,0)}
+.btn-lime:hover{transform:translateY(-1px);box-shadow:0 10px 34px -8px rgba(212,255,58,.45)}
+.btn-ghost{background:transparent;color:var(--text);border-color:var(--line2)}
+.btn-ghost:hover{border-color:var(--text)}
+.btn[aria-disabled="true"]{background:var(--bg2);color:var(--dim);border-color:var(--line);cursor:not-allowed;box-shadow:none;transform:none}
+
+/* hero */
+.hero{position:relative;padding:84px 0 72px;overflow:hidden}
+.hero-in{position:relative;display:grid;grid-template-columns:1.15fr .85fr;gap:48px;align-items:center}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--lime);background:var(--lime-soft);border:1px solid rgba(212,255,58,.25);padding:6px 12px;border-radius:999px;margin-bottom:22px}
+.eyebrow i{width:7px;height:7px;border-radius:50%;background:var(--lime);box-shadow:0 0 10px var(--lime)}
+h1{font-size:clamp(38px,6vw,68px);line-height:1.12;font-weight:700;letter-spacing:-.01em;margin-bottom:20px}
+h1 .hl{color:var(--lime)}
+.lead{font-size:clamp(17px,2vw,20px);color:var(--muted);max-width:560px;margin-bottom:32px}
+.cta{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.meta{margin-top:18px;font-size:14px;color:var(--dim);display:flex;flex-wrap:wrap;gap:6px 16px}
+.meta b{color:var(--muted);font-weight:500}
+
+/* hero visual */
+.visual{position:relative;display:flex;justify-content:center}
+.tile{position:relative;width:min(340px,80vw);aspect-ratio:1;border-radius:72px;background:#0A0A0A;border:1px solid var(--line2);display:grid;place-items:center;
+  box-shadow:0 0 0 12px rgba(255,255,255,.02),0 40px 120px -30px rgba(212,255,58,.35)}
+.tile svg{width:62%;height:62%}
+.tile::after{content:"";position:absolute;inset:-1px;border-radius:inherit;background:radial-gradient(60% 50% at 50% 0%,rgba(212,255,58,.18),transparent 70%);pointer-events:none}
+.chip-float{position:absolute;background:var(--card);border:1px solid var(--line2);border-radius:14px;padding:10px 14px;font-size:14px;display:flex;align-items:center;gap:8px;box-shadow:0 18px 40px -18px #000}
+.chip-float b{font-family:var(--display);color:var(--lime);font-weight:700}
+.cf1{top:8%;inset-inline-start:-4%}
+.cf2{bottom:12%;inset-inline-end:-6%}
+.cf3{bottom:-4%;inset-inline-start:8%}
+@media (max-width:900px){.hero-in{grid-template-columns:1fr;gap:56px}.visual{order:-1}.tile{width:220px;border-radius:50px}.cf1{inset-inline-start:2%}.cf2{inset-inline-end:0}.hero{padding:48px 0 56px}}
+
+/* sections */
+section{padding:84px 0;border-top:1px solid var(--line)}
+.sec-head{max-width:640px;margin-bottom:44px}
+.kicker{font-family:var(--display);font-size:13px;color:var(--lime);letter-spacing:.14em;text-transform:uppercase;margin-bottom:10px}
+h2{font-size:clamp(28px,3.6vw,40px);line-height:1.2;font-weight:700;margin-bottom:12px}
+.sec-head p{color:var(--muted);font-size:17px}
+
+/* features */
+.features{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.feat{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:24px;transition:border-color .2s,transform .2s}
+.feat:hover{border-color:#3a3a3a;transform:translateY(-2px)}
+.ic{width:44px;height:44px;border-radius:12px;background:var(--lime-soft);border:1px solid rgba(212,255,58,.22);display:grid;place-items:center;margin-bottom:16px}
+.ic svg{width:22px;height:22px;stroke:var(--lime);fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.feat h3{font-size:18px;font-weight:700;margin-bottom:6px}
+.feat p{color:var(--muted);font-size:15px}
+@media (max-width:900px){.features{grid-template-columns:1fr 1fr}}
+@media (max-width:600px){.features{grid-template-columns:1fr;gap:10px}.feat{display:grid;grid-template-columns:44px 1fr;column-gap:14px;padding:18px}.feat .ic{grid-row:span 2;margin:0}.feat h3{font-size:17px;margin:0 0 2px}.feat p{font-size:14.5px}section{padding:64px 0}}
+
+/* download */
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.dl-card{position:relative;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:28px;display:flex;flex-direction:column;gap:14px}
+.dl-card.main{border-color:rgba(212,255,58,.45);background:linear-gradient(180deg,rgba(212,255,58,.07),transparent 55%),var(--card)}
+.badge{position:absolute;top:18px;inset-inline-end:18px;font-size:12px;font-weight:700;background:var(--lime);color:var(--lime-ink);padding:4px 10px;border-radius:999px}
+.dl-card h3{font-size:22px;font-weight:700}
+.arch{font-family:var(--display);font-size:13px;color:var(--dim);direction:ltr;text-align:start}
+.dl-card p{color:var(--muted);font-size:15px}
+.dl-card ul{list-style:none;display:flex;flex-direction:column;gap:6px;font-size:15px;color:var(--muted)}
+.dl-card li{display:flex;gap:8px;align-items:flex-start}
+.dl-card li::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--lime);margin-top:10px}
+.dl-card .btn{margin-top:auto;width:100%}
+.size{font-size:13px;color:var(--dim);text-align:center}
+.notice{margin-top:16px;background:var(--bg2);border:1px dashed var(--line2);border-radius:14px;padding:14px 18px;font-size:14px;color:var(--muted);display:none}
+.notice.show{display:block}
+.alt{margin-top:14px;font-size:14px;color:var(--dim);text-align:center}
+.alt a{color:var(--lime);text-decoration:underline;text-underline-offset:3px}
+.notice a{color:var(--lime);text-decoration:underline;text-underline-offset:3px}
+@media (max-width:760px){.dl{grid-template-columns:1fr}}
+
+/* which one */
+.which{margin-top:16px;display:grid;grid-template-columns:auto 1fr;gap:20px;align-items:start;background:var(--bg2);border:1px solid var(--line);border-radius:22px;padding:24px 26px}
+.which .q{width:44px;height:44px;border-radius:12px;background:var(--lime);color:var(--lime-ink);display:grid;place-items:center;font-family:var(--display);font-weight:700;font-size:22px}
+.which h3{font-size:18px;margin-bottom:8px}
+.which ol{padding-inline-start:20px;color:var(--muted);font-size:15px;display:flex;flex-direction:column;gap:6px}
+.which b{color:var(--text);font-weight:500}
+
+/* steps */
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;counter-reset:s}
+.step{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:24px;counter-increment:s}
+.step::before{content:counter(s);display:grid;place-items:center;width:34px;height:34px;border-radius:50%;border:1px solid var(--lime);color:var(--lime);font-family:var(--display);font-weight:700;margin-bottom:14px}
+.step h3{font-size:17px;margin-bottom:6px}
+.step p{color:var(--muted);font-size:15px}
+@media (max-width:760px){.steps{grid-template-columns:1fr}}
+
+/* faq */
+.faq{display:flex;flex-direction:column;gap:10px;max-width:820px}
+details{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:0 22px}
+details[open]{border-color:#3a3a3a}
+summary{cursor:pointer;list-style:none;padding:18px 0;font-weight:500;font-size:17px;display:flex;justify-content:space-between;gap:16px;align-items:center}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";font-family:var(--display);font-size:22px;color:var(--lime);transition:transform .2s}
+details[open] summary::after{transform:rotate(45deg)}
+details p{color:var(--muted);padding-bottom:18px;font-size:15px}
+
+/* footer */
+footer{border-top:1px solid var(--line);padding:44px 0 36px}
+.foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:24px;align-items:flex-start}
+.credit{font-size:15px;color:var(--muted)}
+.credit strong{display:block;color:var(--text);font-size:18px;margin-top:4px}
+.credit .en{font-family:var(--display);color:var(--dim);font-size:14px;direction:ltr;text-align:start}
+.links{display:flex;gap:10px;flex-wrap:wrap}
+.links a{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line2);border-radius:12px;padding:10px 14px;font-size:14px;color:var(--muted)}
+.links a:hover{color:var(--text);border-color:var(--text)}
+.links svg{width:18px;height:18px;fill:currentColor}
+.fine{margin-top:28px;font-size:13px;color:var(--dim);max-width:760px}
+
+/* reveal */
+.rv{opacity:0;transform:translateY(14px);transition:opacity .6s ease,transform .6s ease}
+.rv.in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){.rv{opacity:1;transform:none;transition:none}html{scroll-behavior:auto}}
+:focus-visible{outline:2px solid var(--lime);outline-offset:3px;border-radius:8px}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="#top" aria-label="MWYD"><img src="img/logo.svg" alt="">MWYD</a>
+    <nav class="nav-links">
+      <a class="txt" href="#features" data-i18n="nav_features">المميزات</a>
+      <a class="txt" href="#download" data-i18n="nav_download">التنزيل</a>
+      <a class="txt" href="#faq" data-i18n="nav_faq">أسئلة</a>
+      <button class="lang" id="langBtn" type="button" aria-label="Switch language">English</button>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <div class="hero">
+    <div class="grid-bg"></div>
+    <div class="wrap hero-in">
+      <div>
+        <span class="eyebrow"><i></i><span data-i18n="eyebrow">تطبيق أندرويد مجاني وبدون إعلانات</span></span>
+        <h1 data-i18n-html="h1">نزّل الفيديو والصوت<br><span class="hl">بلمسة وحدة.</span></h1>
+        <p class="lead" data-i18n="lead">من يوتيوب أو أي تطبيق تاني، شارك الرابط على MWYD، اختار الجودة، وخلص. فيديو لحد أعلى جودة متاحة، أو صوت MP3 و M4A مع الغلاف.</p>
+        <div class="cta">
+          <a class="btn btn-lime" href="#download">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>
+            <span data-i18n="cta_dl">نزّل التطبيق</span>
+          </a>
+          <a class="btn btn-ghost" href="https://github.com/monestw-cell/mwyd-media-downloader" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.95 0-1.09.39-1.99 1.03-2.69-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.03a9.5 9.5 0 0 1 5 0c1.91-1.3 2.75-1.03 2.75-1.03.55 1.38.2 2.4.1 2.65.64.7 1.03 1.6 1.03 2.69 0 3.85-2.34 4.7-4.57 4.94.36.31.68.92.68 1.86v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg>
+            <span data-i18n="cta_src">الكود المصدري</span>
+          </a>
+        </div>
+        <div class="meta">
+          <span><span data-i18n="meta_ver">الإصدار</span> <b class="ltr" data-ver>1.8.9.5</b></span>
+          <span data-i18n="meta_android">أندرويد 7.0 وطالع</span>
+          <span data-i18n="meta_free">مجاني ومفتوح المصدر</span>
+        </div>
+      </div>
+
+      <div class="visual" aria-hidden="true">
+        <div class="tile">
+          <svg viewBox="0 0 108 108"><g transform="translate(54 54) scale(.95) translate(-54 -54)" stroke="#D4FF3A" stroke-width="8"><path d="M34 36h40L54 68z" fill="#D4FF3A" stroke-linejoin="round"/><path d="M38 80h32" stroke-linecap="round"/></g></svg>
+        </div>
+        <div class="chip-float cf1"><b class="ltr">1080p</b><span data-i18n="chip_video">فيديو</span></div>
+        <div class="chip-float cf2"><b class="ltr">MP3</b><span data-i18n="chip_audio">صوت مع الغلاف</span></div>
+        <div class="chip-float cf3"><b class="ltr">Wi‑Fi</b><span data-i18n="chip_later">نزّله لاحقاً</span></div>
+      </div>
+    </div>
+  </div>
+
+  <section id="features">
+    <div class="wrap">
+      <div class="sec-head rv">
+        <div class="kicker" data-i18n="k_features">Features</div>
+        <h2 data-i18n="h_features">كل اللي بتحتاجه للتنزيل، بدون زحمة</h2>
+        <p data-i18n="p_features">MWYD مبني على yt-dlp، فبيشتغل مع يوتيوب ومع مواقع كثيرة غيره.</p>
+      </div>
+      <div class="features">
+        <div class="feat rv">
+          <div class="ic"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg></div>
+          <h3 data-i18n="f1_t">شارك ونزّل</h3>
+          <p data-i18n="f1_p">من زر المشاركة بيوتيوب أو أي تطبيق، بتطلع لك نافذة التنزيل السريع فوراً.</p>
+        </div>
+        <div class="feat rv">
+          <div class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></svg></div>
+          <h3 data-i18n="f2_t">اختار الجودة</h3>
+          <p data-i18n="f2_p">أعلى جودة متاحة، أو 1080 و 720 و 480 و 360، بلمسة وحدة.</p>
+        </div>
+        <div class="feat rv">
+          <div class="ic"><svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></div>
+          <h3 data-i18n="f3_t">صوت MP3 و M4A</h3>
+          <p data-i18n="f3_p">بيحفظ الصوت مع صورة الغلاف واسم الفنان والألبوم.</p>
+        </div>
+        <div class="feat rv">
+          <div class="ic"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></div>
+          <h3 data-i18n="f4_t">قوائم تشغيل كاملة</h3>
+          <p data-i18n="f4_p">نزّل قائمة كاملة مرة وحدة بنفس الجودة.</p>
+        </div>
+        <div class="feat rv">
+          <div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+          <h3 data-i18n="f5_t">نزّله لاحقاً</h3>
+          <p data-i18n="f5_p">الليلة، أو لما تتصل بالواي فاي، أو بالوقت اللي بتختاره.</p>
+        </div>
+        <div class="feat rv">
+          <div class="ic"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/></svg></div>
+          <h3 data-i18n="f6_t">قص قبل التنزيل</h3>
+          <p data-i18n="f6_p">نزّل الجزء اللي بدك ياه بس من المقطع، ووفّر من الباقة.</p>
+        </div>
+        <div class="feat rv">
+          <div class="ic"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>
+          <h3 data-i18n="f7_t">مكتبة مرتبة</h3>
+          <p data-i18n="f7_p">بحث، ترتيب، وفلترة حسب النوع والموقع والقناة.</p>
+        </div>
+        <div class="feat rv">
+          <div class="ic"><svg viewBox="0 0 24 24"><path d="M4 5h7M7.5 3v2M5.5 5c.8 3 2.8 5.3 5.5 6.5M11 5c-.9 3.4-3 6-6.5 7.5"/><path d="m13 21 4-10 4 10M14.5 17.5h5"/></svg></div>
+          <h3 data-i18n="f8_t">عربي وإنجليزي</h3>
+          <p data-i18n="f8_p">واجهة كاملة باللغتين، مع ترجمات الفيديو والمسارات الصوتية.</p>
+        </div>
+        <div class="feat rv">
+          <div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8.2 8 9 4.6-.8 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg></div>
+          <h3 data-i18n="f9_t">بدون إعلانات</h3>
+          <p data-i18n="f9_p">مجاني ومفتوح المصدر برخصة GPL‑3.0، وكوده كله على GitHub.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="download">
+    <div class="wrap">
+      <div class="sec-head rv">
+        <div class="kicker" data-i18n="k_download">Download</div>
+        <h2 data-i18n="h_download">نزّل النسخة اللي بتناسب جهازك</h2>
+        <p><span data-i18n="p_download">الملف بينزل مباشرة من صفحة إصدارات GitHub.</span> <span data-i18n="p_download_ver">الإصدار</span> <b class="ltr" data-ver>1.8.9.5</b><span data-date></span></p>
+      </div>
+
+      <div class="dl">
+        <div class="dl-card main rv">
+          <span class="badge" data-i18n="badge">الأنسب لمعظم الناس</span>
+          <h3 data-i18n="m_t">الحديثة</h3>
+          <div class="arch">arm64‑v8a · 64‑bit</div>
+          <ul>
+            <li data-i18n="m_1">معظم الأجهزة اللي نزلت من 2019 وطالع</li>
+            <li data-i18n="m_2">أسرع وأفضل على الأجهزة الجديدة</li>
+          </ul>
+          <a class="btn btn-lime" id="dlModern" href="/download/MWYD-1.8.9.5-modern-arm64-v8a-github.apk" download>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>
+            <span data-i18n="m_btn">نزّل النسخة الحديثة</span>
+          </a>
+          <div class="size" id="sizeModern">APK · 57 MB</div>
+        </div>
+
+        <div class="dl-card rv">
+          <h3 data-i18n="o_t">القديمة</h3>
+          <div class="arch">armeabi‑v7a · 32‑bit</div>
+          <ul>
+            <li data-i18n="o_1">أجهزة 32‑بت، زي Galaxy A10 و A11 و A02</li>
+            <li data-i18n="o_2">استعملها إذا الحديثة ما تثبتت على جهازك</li>
+          </ul>
+          <a class="btn btn-ghost" id="dlOld" href="/download/MWYD-1.8.9.5-old-armeabi-v7a-github.apk" download>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>
+            <span data-i18n="o_btn">نزّل النسخة القديمة</span>
+          </a>
+          <div class="size" id="sizeOld">APK · 55 MB</div>
+        </div>
+      </div>
+
+      <div class="notice" id="notice"></div>
+      <p class="alt"><span data-i18n="alt_t">إذا التنزيل ما بلّش، افتح الموقع بمتصفح Chrome، أو نزّل من</span> <a href="https://github.com/monestw-cell/mwyd-media-downloader/releases/latest" target="_blank" rel="noopener" data-i18n="alt_a">صفحة الإصدار على GitHub</a>.</p>
+
+      <div class="which rv">
+        <div class="q">?</div>
+        <div>
+          <h3 data-i18n="w_t">أي وحدة إلي؟</h3>
+          <ol>
+            <li data-i18n-html="w_1">إذا جهازك نزل من <b>2019 وطالع</b>، نزّل <b>الحديثة</b>.</li>
+            <li data-i18n-html="w_2">إذا جهازك قديم أو اقتصادي زي <b>Galaxy A10 أو A11 أو A02</b>، نزّل <b>القديمة</b>.</li>
+            <li data-i18n-html="w_3">مش متأكد؟ جرّب <b>الحديثة</b>. إذا طلعلك "التطبيق غير مثبّت"، نزّل القديمة.</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="wrap">
+      <div class="sec-head rv">
+        <div class="kicker" data-i18n="k_install">Install</div>
+        <h2 data-i18n="h_install">التثبيت بتلات خطوات</h2>
+      </div>
+      <div class="steps">
+        <div class="step rv"><h3 data-i18n="s1_t">نزّل الملف</h3><p data-i18n="s1_p">اضغط زر التنزيل واستنى لحد ما يخلص ملف الـ APK.</p></div>
+        <div class="step rv"><h3 data-i18n="s2_t">اسمح بالتثبيت</h3><p data-i18n="s2_p">افتح الملف. إذا سألك أندرويد، اسمح للمتصفح يثبّت تطبيقات من مصادر غير معروفة.</p></div>
+        <div class="step rv"><h3 data-i18n="s3_t">افتح وشارك</h3><p data-i18n="s3_p">افتح MWYD مرة، وبعدها شارك أي رابط فيديو عليه.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="faq">
+    <div class="wrap">
+      <div class="sec-head rv">
+        <div class="kicker" data-i18n="k_faq">FAQ</div>
+        <h2 data-i18n="h_faq">أسئلة بتتكرر</h2>
+      </div>
+      <div class="faq">
+        <details class="rv"><summary data-i18n="q1">عندي نسخة أقدم من MWYD، كيف بحدّث؟</summary><p data-i18n="a1">احذف النسخة القديمة أول، وبعدين ثبّت الجديدة. النسخ لسا ما إلها توقيع ثابت، فأندرويد ما بيقبل التحديث فوقها. التنزيلات اللي على جهازك ما بتنحذف.</p></details>
+        <details class="rv"><summary data-i18n="q2">ليش مش على Google Play؟</summary><p data-i18n="a2">التطبيق بيتوزّع كملف APK من GitHub مباشرة. الكود كله مفتوح، وبتقدر تشوف كل إصدار وشو تغيّر فيه.</p></details>
+        <details class="rv"><summary data-i18n="q3">شو الأجهزة اللي بيشتغل عليها؟</summary><p data-i18n="a3">أندرويد 7.0 وطالع. النسخة الحديثة للأجهزة 64‑بت، والقديمة للأجهزة 32‑بت.</p></details>
+        <details class="rv"><summary data-i18n="q4">من وين بيعرف ينزّل؟</summary><p data-i18n="a4">من يوتيوب ومن مواقع كثيرة غيره، لأنه مبني على أداة yt-dlp المفتوحة المصدر. بعض المواقع ممكن تتغير وتوقف فترة لحد ما تنزل تحديثات.</p></details>
+        <details class="rv"><summary data-i18n="q5">هل التطبيق مجاني فعلاً؟</summary><p data-i18n="a5">آه، مجاني، بدون إعلانات، وبدون حساب.</p></details>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <div class="credit">
+        <span data-i18n="dev">تطوير</span>
+        <strong>م. مؤنس وائل الطويل</strong>
+        <div class="en">Eng. Mones Wael Altaweel</div>
+      </div>
+      <div class="links">
+        <a href="https://github.com/monestw-cell" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.95 0-1.09.39-1.99 1.03-2.69-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.03a9.5 9.5 0 0 1 5 0c1.91-1.3 2.75-1.03 2.75-1.03.55 1.38.2 2.4.1 2.65.64.7 1.03 1.6 1.03 2.69 0 3.85-2.34 4.7-4.57 4.94.36.31.68.92.68 1.86v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg><span class="ltr">monestw-cell</span></a>
+        <a href="https://github.com/monestw-cell/mwyd-media-downloader/releases" target="_blank" rel="noopener"><span data-i18n="all_rel">كل الإصدارات</span></a>
+      </div>
+    </div>
+    <p class="fine" data-i18n="fine">استعمل MWYD لتنزيل المحتوى اللي إلك أو المسموح تنزيله. MWYD مش تابع لـ YouTube أو Google أو أي موقع تاني.</p>
+  </div>
+</footer>
+
+<script>
+const REPO = "monestw-cell/mwyd-media-downloader";
+const SERVED = "v1.8.9.5"; // APKs copied onto this site at build time
+const T = {
+  en: {
+    _title:"MWYD — Download video and audio on Android",
+    nav_features:"Features", nav_download:"Download", nav_faq:"FAQ",
+    eyebrow:"Free Android app, no ads",
+    h1:'Download video and audio<br><span class="hl">in one tap.</span>',
+    lead:"Share a link from YouTube or any other app to MWYD, pick a quality, done. Video up to the best quality available, or MP3 and M4A audio with cover art.",
+    cta_dl:"Get the app", cta_src:"Source code",
+    meta_ver:"Version", meta_android:"Android 7.0+", meta_free:"Free and open source",
+    chip_video:"video", chip_audio:"audio with cover", chip_later:"download later",
+    k_features:"Features", h_features:"Everything you need to download, nothing in the way",
+    p_features:"MWYD is built on yt-dlp, so it works with YouTube and many other sites.",
+    f1_t:"Share to download", f1_p:"From the share button in YouTube or any app, the quick download sheet opens right away.",
+    f2_t:"Pick the quality", f2_p:"Best available, or 1080, 720, 480 and 360, in one tap.",
+    f3_t:"MP3 and M4A audio", f3_p:"Saves audio with cover art, artist and album.",
+    f4_t:"Whole playlists", f4_p:"Download a full playlist at once, all in the same quality.",
+    f5_t:"Download later", f5_p:"Tonight, when you're on Wi‑Fi, or at a time you pick.",
+    f6_t:"Trim before download", f6_p:"Download only the part you want and save data.",
+    f7_t:"A tidy library", f7_p:"Search, sort, and filter by type, site and channel.",
+    f8_t:"Arabic and English", f8_p:"Full interface in both languages, plus subtitles and audio tracks.",
+    f9_t:"No ads", f9_p:"Free and open source under GPL‑3.0, all the code is on GitHub.",
+    k_download:"Download", h_download:"Get the build that fits your phone",
+    p_download:"The file downloads straight from the GitHub releases page.", p_download_ver:"Version",
+    badge:"Best for most people", m_t:"Modern", m_1:"Most phones released from 2019 on", m_2:"Faster and better on newer phones", m_btn:"Download modern build",
+    o_t:"Older phones", o_1:"32‑bit phones, like Galaxy A10, A11 and A02", o_2:"Use it if the modern build won't install", o_btn:"Download older build", o_soon:"Coming with the next release",
+    w_t:"Which one is mine?",
+    w_1:"If your phone came out in <b>2019 or later</b>, get the <b>modern</b> build.",
+    w_2:"If it's an older or budget phone like <b>Galaxy A10, A11 or A02</b>, get the <b>older</b> build.",
+    w_3:'Not sure? Try the <b>modern</b> one. If you see "App not installed", get the older one.',
+    k_install:"Install", h_install:"Install in three steps",
+    s1_t:"Download the file", s1_p:"Tap the download button and wait for the APK to finish.",
+    s2_t:"Allow the install", s2_p:"Open the file. If Android asks, allow your browser to install apps from unknown sources.",
+    s3_t:"Open and share", s3_p:"Open MWYD once, then share any video link to it.",
+    k_faq:"FAQ", h_faq:"Common questions",
+    q1:"I have an older MWYD. How do I update?", a1:"Uninstall the old version first, then install the new one. Builds don't have a fixed signature yet, so Android won't update over them. Files you already downloaded stay on your phone.",
+    q2:"Why isn't it on Google Play?", a2:"MWYD is shared as an APK straight from GitHub. All the code is open, and you can see every release and what changed.",
+    q3:"Which phones does it run on?", a3:"Android 7.0 and up. The modern build is for 64‑bit phones, the older build for 32‑bit phones.",
+    q4:"Which sites can it download from?", a4:"YouTube and many other sites, since it's built on the open-source tool yt-dlp. A site can change and stop working for a while until an update lands.",
+    q5:"Is it really free?", a5:"Yes. Free, no ads, no account.",
+    dev:"Made by", all_rel:"All releases",
+    fine:"Use MWYD for content that's yours or that you're allowed to download. MWYD isn't affiliated with YouTube, Google or any other site.",
+    note_old:'The older-phone build isn\'t published yet. It comes with the next release. Until then, see <a href="https://github.com/monestw-cell/mwyd-media-downloader/releases" target="_blank" rel="noopener">all releases</a>.',
+    alt_t:"If the download doesn't start, open this site in Chrome, or download from", alt_a:"the release page on GitHub",
+    date_pre:", published "
+  },
+  ar: {}
+};
+// capture Arabic from the page itself
+document.querySelectorAll("[data-i18n]").forEach(el=>T.ar[el.dataset.i18n]=el.textContent);
+document.querySelectorAll("[data-i18n-html]").forEach(el=>T.ar[el.dataset.i18nHtml]=el.innerHTML);
+T.ar._title=document.title;
+T.ar.note_old='نسخة الأجهزة القديمة لسا ما انتشرت، وبتنزل مع الإصدار الجاي. لهلأ بتقدر تشوف <a href="https://github.com/monestw-cell/mwyd-media-downloader/releases" target="_blank" rel="noopener">كل الإصدارات</a>.';
+T.ar.date_pre="، نُشر ";
+
+let saved=null; try{saved=localStorage.getItem("mwyd_lang")}catch(e){}
+let lang = (new URLSearchParams(location.search).get("lang")) || saved || ((navigator.language||"").toLowerCase().startsWith("ar") ? "ar" : (navigator.language ? "en" : "ar"));
+if(lang!=="ar"&&lang!=="en") lang="ar";
+let rel = null;
+
+function apply(){
+  const t=T[lang];
+  document.documentElement.lang=lang; document.documentElement.dir = lang==="ar"?"rtl":"ltr";
+  document.title=t._title;
+  document.querySelectorAll("[data-i18n]").forEach(el=>{const v=t[el.dataset.i18n]; if(v!=null) el.textContent=v;});
+  document.querySelectorAll("[data-i18n-html]").forEach(el=>{const v=t[el.dataset.i18nHtml]; if(v!=null) el.innerHTML=v;});
+  document.getElementById("langBtn").textContent = lang==="ar" ? "English" : "العربية";
+  renderRelease();
+}
+function mb(n){return Math.round(n/1048576)+" MB"}
+function renderRelease(){
+  const t=T[lang], note=document.getElementById("notice");
+  if(!rel){ note.classList.toggle("show", oldMissing); if(oldMissing) note.innerHTML=t.note_old; return; }
+  document.querySelectorAll("[data-ver]").forEach(e=>e.textContent=rel.ver);
+  const d=document.querySelector("[data-date]");
+  if(d&&rel.date) d.textContent = t.date_pre + new Date(rel.date).toLocaleDateString(lang==="ar"?"ar":"en",{year:"numeric",month:"long",day:"numeric"});
+  note.classList.toggle("show", oldMissing); if(oldMissing) note.innerHTML=t.note_old;
+}
+let oldMissing = false;
+function setBtn(id,sizeId,asset){
+  const a=document.getElementById(id), s=document.getElementById(sizeId);
+  if(asset){ a.href=asset.browser_download_url; a.removeAttribute("download"); a.removeAttribute("aria-disabled"); s.removeAttribute("data-i18n"); s.textContent="APK · "+mb(asset.size); }
+}
+document.getElementById("dlOld").addEventListener("click",e=>{ if(e.currentTarget.getAttribute("aria-disabled")==="true") e.preventDefault(); });
+
+fetch(`https://api.github.com/repos/${REPO}/releases/latest`,{headers:{Accept:"application/vnd.github+json"}})
+  .then(r=>r.ok?r.json():Promise.reject(r.status))
+  .then(r=>{
+    if(r.tag_name===SERVED){ rel={ver:SERVED.slice(1),date:r.published_at}; renderRelease(); return; }
+    const apks=(r.assets||[]).filter(a=>a.name.toLowerCase().endsWith(".apk"));
+    const modern=apks.find(a=>/arm64|v8a|modern/i.test(a.name));
+    const old=apks.find(a=>/armeabi|v7a|old/i.test(a.name));
+    const generic=apks.find(a=>a!==modern&&a!==old);
+    setBtn("dlModern","sizeModern",modern||generic);
+    if(old){ setBtn("dlOld","sizeOld",old); oldMissing=false; } else { oldMissing=true; const o=document.getElementById("dlOld"); o.setAttribute("aria-disabled","true"); o.href="https://github.com/monestw-cell/mwyd-media-downloader/releases"; }
+    rel={ver:(r.tag_name||"").replace(/^v/,""),date:r.published_at};
+    renderRelease();
+  }).catch(()=>{ renderRelease(); });
+
+document.getElementById("langBtn").addEventListener("click",()=>{lang = lang==="ar"?"en":"ar"; try{localStorage.setItem("mwyd_lang",lang)}catch(e){} apply();});
+apply();
+
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add("in");io.unobserve(e.target)}}),{threshold:.12});
+document.querySelectorAll(".rv").forEach(el=>io.observe(el));
+</script>
+</body>
+</html>
