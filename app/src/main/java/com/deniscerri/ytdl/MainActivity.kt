@@ -548,6 +548,7 @@ class MainActivity : BaseActivity() {
     }
 
     private fun callAutoUpdates() {
+        checkForAppUpdate()
         if (preferences.getBoolean("auto_update_ytdlp", false)){
             CoroutineScope(SupervisorJob()).launch {
                 try {
@@ -577,7 +578,28 @@ class MainActivity : BaseActivity() {
     }
 
 
+    /**
+     * At most twice a day, when the user wants it: looks for a newer MWYD on GitHub and offers it.
+     * A version the user chose to ignore isn't offered again.
+     */
+    private fun checkForAppUpdate() {
+        if (BuildConfig.FLAVOR != "github" || !preferences.getBoolean("update_app", true)) return
+        val now = System.currentTimeMillis()
+        if (now - preferences.getLong("last_app_update_check", 0L) < APP_UPDATE_CHECK_EVERY_MS) return
+        preferences.edit { putLong("last_app_update_check", now) }
+        lifecycleScope.launch {
+            val updateUtil = UpdateUtil(this@MainActivity)
+            val res = withContext(Dispatchers.IO) { updateUtil.tryGetNewVersion() }
+            res.onSuccess { release ->
+                if (!isFinishing && !isDestroyed) {
+                    UiUtil.showNewAppUpdateDialog(release, this@MainActivity, updateUtil, this@MainActivity, preferences)
+                }
+            }
+        }
+    }
+
     companion object {
         private const val TAG = "MainActivity"
+        private const val APP_UPDATE_CHECK_EVERY_MS = 12 * 60 * 60 * 1000L
     }
 }

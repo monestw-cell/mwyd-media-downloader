@@ -2757,6 +2757,10 @@ object UiUtil {
         )
     }
 
+    /** Somewhere to show a short message on any screen of the app. */
+    private fun messageRoot(context: Activity): View =
+        context.findViewById<View>(R.id.frame_layout) ?: context.window.decorView.findViewById(android.R.id.content)
+
     @SuppressLint("UnspecifiedRegisterReceiverFlag")
     fun showNewAppUpdateDialog(v: GithubRelease, context: Activity, updateUtil: UpdateUtil, lifecycleOwner: LifecycleOwner, preferences: SharedPreferences) {
         if (context.isFinishing || context.isDestroyed) return
@@ -2764,9 +2768,12 @@ object UiUtil {
         var tmpDownloadJob: Job? = null
 
         val skippedVersions = preferences.getString("skip_updates", "")?.split(",")?.distinct()?.toMutableList() ?: mutableListOf()
+        val asset = updateUtil.assetFor(v)
+        val version = v.tag_name.removePrefix("v")
+        val sizeText = asset?.size?.takeIf { it > 0 }?.let { FileUtil.convertFileSize(it) }
 
         val updateDialog = MaterialAlertDialogBuilder(context)
-            .setTitle(v.tag_name)
+            .setTitle(context.getString(R.string.update_available_title, version))
             .setMessage(v.body)
             .setCancelable(false)
             .setIcon(R.drawable.ic_update_app)
@@ -2776,10 +2783,10 @@ object UiUtil {
                 preferences.edit().putString("skip_updates", skippedVersions.joinToString(",")).apply()
                 d?.dismiss()
             }
-            .setNegativeButton(R.string.cancel) { _: DialogInterface?, _: Int ->
+            .setNegativeButton(R.string.update_later) { _: DialogInterface?, _: Int ->
                 tmpDownloadJob?.cancel()
             }
-            .setPositiveButton(R.string.update, null)
+            .setPositiveButton(if (sizeText != null) context.getString(R.string.update_download_size, sizeText) else context.getString(R.string.update), null)
         val view = updateDialog.show()
         val textView = view.findViewById<TextView>(android.R.id.message)
         textView!!.movementMethod = LinkMovementMethod.getInstance()
@@ -2811,43 +2818,68 @@ object UiUtil {
                 }
 
                 fileResp.onFailure {
-                    lifecycleScope.launch {
-                        withContext(Dispatchers.Main) {
-                            view.dismiss()
-                            Snackbar.make(
-                                context.findViewById(R.id.frame_layout),
-                                it.message ?: context.getString(R.string.errored),
-                                Snackbar.LENGTH_LONG
-                            ).show()
-                        }
+                    withContext(Dispatchers.Main) {
+                        view.dismiss()
+                        Snackbar.make(messageRoot(context), it.message ?: context.getString(R.string.errored), Snackbar.LENGTH_LONG).show()
                     }
                 }
 
                 fileResp.onSuccess { file ->
-                    lifecycleScope.launch {
-                        withContext(Dispatchers.Main) {
-                            val canRequestPackageInstalls = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                android.Manifest.permission.REQUEST_INSTALL_PACKAGES.hasPermission(context)
-                            } else {
-                                true
-                            }
-
-                            if (canRequestPackageInstalls) {
-                                val contentUri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
-                                val intent = Intent(Intent.ACTION_VIEW).apply {
-                                    setDataAndType(contentUri, "application/vnd.android.package-archive")
-                                    flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
-                                }
-                                context.startActivity(intent)
-                            } else {
-                                Snackbar.make(context.findViewById(R.id.frame_layout), context.getString(R.string.install_downloaded_file), Snackbar.LENGTH_LONG).show()
-                            }
-
-                            view.dismiss()
-                        }
+                    val sameKey = withContext(Dispatchers.IO) { updateUtil.signedLikeThisApp(file) }
+                    withContext(Dispatchers.Main) {
+                        view.dismiss()
+                        if (sameKey == false) showUpdateNeedsUninstallDialog(context, file)
+                        else installDownloadedApk(context, file)
                     }
                 }
             }
         }
+    }
+
+    /** Opens Android's installer for a downloaded APK, or first the setting that lets MWYD install apps. */
+    fun installDownloadedApk(context: Activity, file: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.update_allow_install_title)
+                .setMessage(R.string.update_allow_install_message)
+                .setIcon(R.drawable.ic_update_app)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.update_open_settings) { _, _ ->
+                    runCatching {
+                        context.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
+                    }
+                }
+                .show()
+            return
+        }
+        runCatching {
+            val contentUri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(contentUri, "application/vnd.android.package-archive")
+                flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            context.startActivity(intent)
+        }.onFailure {
+            Snackbar.make(messageRoot(context), context.getString(R.string.install_downloaded_file), Snackbar.LENGTH_LONG).show()
+        }
+    }
+
+    /**
+     * The new APK is signed with another key than the installed app, so Android won't install it
+     * over the top. Say so plainly, where the file is, and offer to remove the current app first.
+     */
+    private fun showUpdateNeedsUninstallDialog(context: Activity, file: File) {
+        MaterialAlertDialogBuilder(context)
+            .setTitle(R.string.update_needs_uninstall_title)
+            .setMessage(context.getString(R.string.update_needs_uninstall_message, file.absolutePath))
+            .setIcon(R.drawable.ic_update_app)
+            .setNegativeButton(R.string.cancel, null)
+            .setNeutralButton(R.string.update_try_anyway) { _, _ -> installDownloadedApk(context, file) }
+            .setPositiveButton(R.string.update_uninstall_current) { _, _ ->
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${context.packageName}")))
+                }
+            }
+            .show()
     }
 }

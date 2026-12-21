@@ -90,6 +90,32 @@ object UpdateSettingsModule : SettingModule {
                     }
                 }
             }
+            "check_app_update" -> {
+                pref.apply {
+                    isVisible = canUpdateApp
+                    summary = context.getString(R.string.check_app_update_summary) + " · " + BuildConfig.VERSION_NAME
+                    setOnPreferenceClickListener {
+                        val activity = host.getHostContext()
+                        host.hostLifecycleOwner.lifecycleScope.launch {
+                            summary = context.getString(R.string.checking_for_app_update)
+                            val res = withContext(Dispatchers.IO) { updateUtil.tryGetNewVersion(ignoreSkipped = true) }
+                            summary = context.getString(R.string.check_app_update_summary) + " · " + BuildConfig.VERSION_NAME
+                            res.onSuccess { release ->
+                                UiUtil.showNewAppUpdateDialog(release, activity, updateUtil, host.hostLifecycleOwner, preferences)
+                            }.onFailure { e ->
+                                val view = host.hostView
+                                if (view != null && view.isAttachedToWindow) {
+                                    Snackbar.make(view, e.message ?: context.getString(R.string.errored), Snackbar.LENGTH_LONG).show()
+                                }
+                            }
+                        }
+                        true
+                    }
+                }
+            }
+            "update_app" -> {
+                pref.isVisible = canUpdateApp
+            }
             "version" -> {
                 pref.apply {
                     val nativeLibraryDir = context.applicationInfo?.nativeLibraryDir
